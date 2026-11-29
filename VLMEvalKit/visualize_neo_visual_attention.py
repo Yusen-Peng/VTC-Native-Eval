@@ -1,4 +1,3 @@
-
 """Visualize NEO last-prompt-token-to-visual attention.
 
 Attention criterion follows FastV:
@@ -73,8 +72,9 @@ class VisualAttentionCapture:
             )
         )
 
-        # Capture attention from the first two decoder layers.
-        for layer_idx in range(2):
+        # Capture attention from all decoder layers.
+        print(f"🎧🎧🎧 we have {len(qwen.layers)} LLM decoder layers!", flush=True)
+        for layer_idx in range(len(qwen.layers)):
 
             layer = qwen.layers[layer_idx]
 
@@ -295,64 +295,6 @@ def extract_attention(
     )
 
 
-# ============================================================
-# Attention statistics
-# ============================================================
-
-def attention_concentration(scores):
-    """Cumulative visual attention mass, sorted by importance.
-
-    x: fraction of retained visual tokens.
-    y: fraction of total visual attention mass retained.
-    """
-
-    scores = np.asarray(scores, dtype=np.float64)
-
-    sorted_scores = np.sort(scores)[::-1]
-
-    total = sorted_scores.sum()
-
-    if total <= 0:
-        raise RuntimeError("Visual attention mass is zero.")
-
-    cumulative = np.cumsum(sorted_scores) / total
-
-    n = len(scores)
-
-    retained_fraction = np.arange(1, n + 1) / n
-
-    # Include the origin.
-    retained_fraction = np.concatenate([
-        [0.0],
-        retained_fraction,
-    ])
-
-    cumulative = np.concatenate([
-        [0.0],
-        cumulative,
-    ])
-
-    return retained_fraction, cumulative
-
-
-def retained_attention_mass(scores, keep_ratio):
-
-    scores = np.asarray(scores, dtype=np.float64)
-
-    n = len(scores)
-
-    k = max(1, int(n * keep_ratio))
-
-    sorted_scores = np.sort(scores)[::-1]
-
-    total = sorted_scores.sum()
-
-    if total <= 0:
-        return float("nan")
-
-    return float(sorted_scores[:k].sum() / total)
-
-
 def print_attention_statistics(key, scores, visual_mass):
 
     print(
@@ -364,23 +306,6 @@ def print_attention_statistics(key, scores, visual_mass):
         f"visual_mass={visual_mass:.6f}",
         flush=True,
     )
-
-    for compression in (2, 4, 8):
-
-        keep_ratio = 1.0 / compression
-
-        retained_mass = retained_attention_mass(
-            scores,
-            keep_ratio,
-        )
-
-        print(
-            f"    {compression}x compression: "
-            f"retain {100 * keep_ratio:.1f}% tokens, "
-            f"capture {100 * retained_mass:.2f}% "
-            "of visual attention mass",
-            flush=True,
-        )
 
 
 # ============================================================
@@ -531,10 +456,111 @@ def plot_spatial_attention(
 
     suffix = "_robust" if robust_color else ""
 
+    layer_numbers = "_vs_".join(
+        label.rsplit(" ", 1)[-1]
+        for _, label in STAGE_NAMES
+    )
+
     out_path = os.path.join(
         output_dir,
         f"NEO_visual_attention_spatial_"
-        f"{n_images}images{suffix}.png",
+        f"{n_images}images{suffix}_layers_{layer_numbers}.png",
+    )
+
+    fig.savefig(
+        out_path,
+        dpi=220,
+        bbox_inches="tight",
+    )
+
+    plt.close(fig)
+
+    print(f"Saved: {out_path}", flush=True)
+
+
+
+# ============================================================
+# Figure 2: Layer-wise average visual attention
+# ============================================================
+
+def plot_layerwise_attention(results, output_dir):
+
+    fig, ax = plt.subplots(
+        figsize=(12, 5),
+        constrained_layout=True,
+    )
+
+    for result in results:
+
+        scores = result["scores"]
+
+        # Sort layers numerically, not lexicographically.
+        layer_keys = sorted(
+            scores.keys(),
+            key=lambda key: int(key.removeprefix("layer")),
+        )
+
+        layer_numbers = [
+            int(key.removeprefix("layer"))
+            for key in layer_keys
+        ]
+
+        # Average attention weight across all visual tokens.
+        mean_attention = [
+            scores[key].mean()
+            for key in layer_keys
+        ]
+
+        ax.plot(
+            layer_numbers,
+            mean_attention,
+            marker="o",
+            markersize=3,
+            linewidth=1.8,
+            label=result["name"],
+        )
+
+    ax.set_xlabel("LLM decoder layer", fontsize=12)
+
+    ax.set_ylabel(
+        "Average visual-token attention weight",
+        fontsize=12,
+    )
+
+    ax.set_title(
+        "NEO layer-wise last-prompt-token-to-visual attention",
+        fontsize=14,
+    )
+
+    max_layer = max(
+        int(key.removeprefix("layer"))
+        for result in results
+        for key in result["scores"]
+    )
+
+    ax.set_xticks(
+        [1] + list(range(5, max_layer + 1, 5))
+    )
+
+    ax.set_xlim(1, max_layer)
+    ax.set_ylim(bottom=0)
+
+    ax.ticklabel_format(
+        axis="y",
+        style="sci",
+        scilimits=(0, 0),
+    )
+
+    ax.grid(
+        linestyle="--",
+        alpha=0.3,
+    )
+
+    ax.legend(fontsize=11)
+
+    out_path = os.path.join(
+        output_dir,
+        f"NEO_visual_attention_layerwise_{len(results)}images.png",
     )
 
     fig.savefig(
@@ -693,28 +719,18 @@ def main():
 
     model.eval()
 
-    # The existing build_model helper initializes LLMDRIP.
-    # Both attention hooks run before compression, and LLMDRIP
-    # does not consume last_attn.
+    # ========================================================
+    # Disable ALL LLM-stage compression for attention analysis
+    # ========================================================
     language_model = model.language_model
-
     if hasattr(language_model, "get_base_model"):
         language_model = language_model.get_base_model()
-
     qwen = language_model.model
-
-    compressor_name = type(qwen.llm_compressor).__name__
-
-    if compressor_name not in ("LLMDRIP", "FixedPooling"):
-
-        raise RuntimeError(
-            f"Unexpected compressor: {compressor_name}. "
-            "This analysis requires a pooling compressor "
-            "that does not consume last_attn."
-        )
+    qwen.llm_compressor = None
 
     print(
-        f"Compressor: {compressor_name}",
+        "LLM-stage compression disabled. "
+        "All decoder layers retain the full token sequence.",
         flush=True,
     )
 
@@ -776,6 +792,10 @@ def main():
         results,
         args.output_dir,
         robust_color=args.robust_color,
+    )
+    plot_layerwise_attention(
+        results,
+        args.output_dir,
     )
 
 if __name__ == "__main__":

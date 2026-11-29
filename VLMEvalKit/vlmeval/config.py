@@ -2387,7 +2387,7 @@ neo_series.update({
     f"NEO-{scale}-SFT-OV-LLaVA-llava66k-LLM_Fixed-layer{k}-{r}x": partial(
         NEOChat,
         model_path=f"Paranioar/NEO1_0-{scale}-SFT",        
-        lora_path=f"/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_fixed_{r}x",
+        lora_path=f"/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_Fixed_{r}x",
         llm_vtc_method="llm_fixed",
         llm_compression_ratio=1 / r,
         compression_layer=k,

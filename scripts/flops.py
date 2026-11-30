@@ -30,7 +30,7 @@ from torch.utils.flop_counter import FlopCounterMode
 
 from vlmeval.config import supported_VLM
 from vlmeval.vlm.neo.local_models.compressors import build_compressor
-from vlmeval.vlm.neo.local_models.compressors import FastV, PyramidDrop, FixedPooling
+from vlmeval.vlm.neo.local_models.compressors import FastV, PyramidDrop, FixedPooling, LLMDRIP
 from vlmeval.vlm.neo.local_models.conversation import get_conv_template
 from vlmeval.vlm.neo.utils import load_image_native, preprocess_pixel_values, smart_resize
 
@@ -55,6 +55,9 @@ LLM_METHODS = {
     # "fastv-16": ("FastV-16", [2, 4, 8]),
     # "fastv-24": ("FastV-24", [2]),
     "llm_fixed-2": ("LLM Fixed-2", [2, 4, 8]),
+    "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
+    "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
+    "llm_drip-13": ("LLM DRIP-13", [2, 4, 8]),
 }
 
 IMG_START_TOKEN, IMG_END_TOKEN, IMG_CONTEXT_TOKEN = "<img>", "</img>", "<IMG_CONTEXT>"
@@ -266,6 +269,13 @@ def main():
                         compression_ratio=1.0 / ratio,
                         compression_layer=layer,
                     ).to(device=vlm.device, dtype=model.dtype)
+                elif method_name == "llm_drip":
+                    model.language_model.model.llm_compressor = LLMDRIP(
+                        compression_ratio=1.0 / ratio,
+                        compression_layer=layer,
+                        hidden_size=embeddings.llm_embed_dim,
+                        intermediate_size=embeddings.llm_embed_dim * 2,
+                    ).to(device=vlm.device, dtype=model.dtype).eval()
                 else:
                     raise ValueError(f"Unknown LLM compressor: {method_name}")
                 with torch.no_grad():

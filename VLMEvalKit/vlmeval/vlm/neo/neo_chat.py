@@ -125,6 +125,7 @@ class NEOChat(BaseModel):
                  llm_vtc_method="none",
                  llm_compression_ratio=1.0,
                  compression_layer=2,
+                 llm_drip_path=None,
                  # Best-of-N parameters
                  best_of_n=1,
                  reward_model_path=None,
@@ -249,6 +250,18 @@ class NEOChat(BaseModel):
                 self.model.compressor.float()
                 self.model.compressor.load_perceiver_weights(perceiver_path)
 
+            # Load trained LLM-stage DRIP weights.
+            if llm_vtc_method == "llm_drip" and llm_drip_path is not None:
+                language_model = self.model.language_model
+                # Unwrap PEFT if LoRA is enabled.
+                if hasattr(language_model, "get_base_model"):
+                    language_model = language_model.get_base_model()
+                llm_compressor = language_model.model.llm_compressor
+                if llm_compressor is None:
+                    raise RuntimeError("LLMDRIP compressor is not initialized.")
+                state_dict = torch.load(llm_drip_path, map_location="cpu", weights_only=True)
+                llm_compressor.load_state_dict(state_dict, strict=True)
+                print(f"Loaded LLMDRIP weights from {llm_drip_path}", flush=True)
 
             if lora_path is not None:
                 from peft import PeftModel

@@ -2334,6 +2334,37 @@ neo_series = {
     ),
 
 
+    "NEO-2B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer1": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_1",
+        llm_vtc_method="llm_drip",
+        llm_compression_ratio=0.5,
+        compression_layer=1,
+        llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_1/llm_drip.bin"
+    ),
+
+    "NEO-2B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer13": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_13",
+        llm_vtc_method="llm_drip",
+        llm_compression_ratio=0.5,
+        compression_layer=13,
+        llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_13/llm_drip.bin"
+    ),
+
+
+    "NEO-2B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer2": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_2",
+        llm_vtc_method="llm_drip",
+        llm_compression_ratio=0.5,
+        compression_layer=2,
+        llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_2/llm_drip.bin"
+    ),
+
 
 }
 

@@ -1,18 +1,13 @@
-"""Visualize NEO last-prompt-token-to-visual attention.
+"""Visualize native NEO last-prompt-token-to-visual attention.
 
 Attention criterion follows FastV:
     Average attention across heads, using the last prompt token
     as the query and visual tokens as keys.
 
-Stages:
-    1. LLM layer 1
-    2. LLM layer 2
-
-Outputs:
-    1. Spatial attention heatmaps (4 columns x 2 rows).
-
-Usage:
-    python visualize_neo_visual_attention.py
+python visualize_neo_visual_attention.py \
+--model_base Paranioar/NEO1_0-2B-SFT \
+--num_images 4 \
+--layers 1 2    
 """
 
 import argparse
@@ -21,9 +16,10 @@ import os
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
-
+from transformers import AutoTokenizer
 import visualize_neo_drip as shared
-import visualize_neo_llm_drip as llm_viz
+from vlmeval.vlm.neo.local_models.configuration_neo_chat import NEOChatConfig
+from vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
 
 
 IMAGE_DIR = "/users/PAS2912/yusenpeng/VTC-Eval/VLMEvalKit/image_examples"
@@ -33,24 +29,48 @@ STAGE_NAMES = (
     ("layer2", "LLM layer 2"),
 )
 
+def build_model(model_base):
 
-# ============================================================
-# Attention capture
-# ============================================================
+    config = NEOChatConfig.from_pretrained(model_base)
+    # Preserve native NEO visual-token processing.
+    # Disable only additional experimental VTC.
+    config.vision_config.vtc_method = "none"
+    config.vision_config.compression_ratio = 1.0
+    config.llm_config.llm_vtc_method = "none"
+    config.llm_config.compression_ratio = 1.0
+    model = NEOChatModel.from_pretrained(
+        model_base,
+        config=config,
+        dtype=torch.bfloat16,
+        low_cpu_mem_usage=True,
+        device_map="auto",
+    )
+    tokenizer = AutoTokenizer.from_pretrained(model_base, trust_remote_code=True)
+    model.eval()
+    qwen = model.language_model.model
+
+    if getattr(qwen, "llm_compressor", None) is not None:
+        raise RuntimeError("LLM-stage compressor unexpectedly initialized.")
+
+    print(f"\nLoaded native model: {model_base}", flush=True)
+    print(f"Number of decoder layers: {len(qwen.layers)}", flush=True)
+    return model, tokenizer
+
 
 class VisualAttentionCapture:
-    """Capture FastV-style attention during prefill.
+    """Capture native FastV-style visual attention.
 
-    The decoder pre-hook enables keep_attn after Qwen3Model
-    has assigned its default value.
+    Visual-token positions are recovered directly from the
+    input token IDs, independently of the VTC infrastructure.
 
-    The decoder forward hook extracts the final query row,
-    averages across heads, and selects visual keys.
-
-    Attention is captured before LLM-stage compression.
+    Decoder hooks capture attention without modifying token
+    embeddings, sequence length, or token ordering.
     """
 
-    def __init__(self, model):
+    def __init__(self, model: NEOChatModel, expected_tokens):
+
+        self.model = model
+        self.expected_tokens = expected_tokens
 
         self.scores = {}
         self.visual_mass = {}
@@ -58,160 +78,221 @@ class VisualAttentionCapture:
         self.handles = []
 
         language_model = model.language_model
-
-        if hasattr(language_model, "get_base_model"):
-            language_model = language_model.get_base_model()
-
         qwen = language_model.model
+        self.num_layers = len(qwen.layers)
 
-        # Capture original visual-token positions.
+        # Capture image-context token positions BEFORE visual embeddings replace their corresponding embeddings.
+        embedding_module = language_model.get_input_embeddings()
         self.handles.append(
-            qwen.register_forward_pre_hook(
-                self._qwen_pre_hook,
+            embedding_module.register_forward_pre_hook(
+                self._embedding_pre_hook,
                 with_kwargs=True,
             )
         )
 
-        # Capture attention from all decoder layers.
-        print(f"🎧🎧🎧 we have {len(qwen.layers)} LLM decoder layers!", flush=True)
-        for layer_idx in range(len(qwen.layers)):
-
-            layer = qwen.layers[layer_idx]
-
+        # Capture attention from ALL decoder layers
+        for layer_idx, layer in enumerate(qwen.layers):
             self.handles.append(
                 layer.register_forward_pre_hook(
-                    self._make_attention_pre_hook(layer_idx + 1)
+                    self._make_attention_pre_hook(
+                        layer_idx + 1
+                    ),
+                    with_kwargs=True,
                 )
             )
-
             self.handles.append(
-                layer.register_forward_hook(
-                    self._make_attention_hook(layer_idx + 1)
-                )
+                layer.register_forward_hook(self._make_attention_hook(layer_idx + 1), with_kwargs=True)
             )
 
-    def _qwen_pre_hook(self, module, args, kwargs):
+    # Recover visual-token positions from original input IDs.
+    def _embedding_pre_hook(self, module, args, kwargs):
+        if self.visual_mask is not None:
+            return
+        input_ids = kwargs.get("input_ids")
+        if input_ids is None and len(args) > 0:
+            input_ids = args[0]
+        if input_ids is None:
+            return
+        if not isinstance(input_ids, torch.Tensor):
+            return
+        if input_ids.ndim != 2:
+            return
+        if input_ids.shape[0] != 1:
+            raise RuntimeError("Attention analysis expects batch size 1.")
+        if input_ids.shape[1] <= 1:
+            return
 
-        mask = kwargs.get("visual_mask")
+        # NEO's chat() normally initializes this token ID before constructing the multimodal embeddings.
+        image_token_id = getattr(self.model,
+            "img_context_token_id",
+            None,
+        )
 
-        if mask is not None and self.visual_mask is None:
-
-            self.visual_mask = (
-                mask.detach().bool().reshape(-1).cpu()
+        if image_token_id is None:
+            raise RuntimeError(
+                "model.img_context_token_id is unavailable. "
+                "Check the native NEO chat() implementation."
             )
 
-            if self.visual_mask[-1]:
-                raise RuntimeError(
-                    "The final prompt token is visual. "
-                    "Expected a nonvisual final query token."
-                )
+        mask = input_ids.eq(image_token_id)
+
+        num_visual_tokens = int(mask.sum().item())
+
+        # Ignore embedding calls unrelated to the multimodal input sequence.
+        if num_visual_tokens == 0:
+            return
+
+        if num_visual_tokens != self.expected_tokens:
+            raise RuntimeError(
+                "Visual-token count mismatch:\n"
+                f"  From input_ids: {num_visual_tokens}\n"
+                f"  From image grid: {self.expected_tokens}"
+            )
+
+        self.visual_mask = mask[0].detach().bool().cpu()
+
+        if self.visual_mask[-1]:
+            raise RuntimeError(
+                "The final prompt token is visual. "
+                "Expected a nonvisual final query token."
+            )
+
+    # Recover decoder hidden states from positional or keyword arguments.
+    @staticmethod
+    def _get_hidden_states(args, kwargs):
+
+        hidden_states = kwargs.get("hidden_states")
+
+        if hidden_states is None and len(args) > 0:
+            hidden_states = args[0]
+
+        if hidden_states is None:
+            raise RuntimeError("Unable to recover decoder hidden states.")
+
+        return hidden_states
+
+    # Enable attention extraction before each decoder layer.
 
     def _make_attention_pre_hook(self, layer_idx):
 
         key = f"layer{layer_idx}"
 
-        def hook(module, args):
-
+        def hook(module, args, kwargs):
             if key in self.scores:
                 return
-
-            if self.visual_mask is None:
-                return
-
-            hidden_states = args[0]
+            hidden_states = self._get_hidden_states(args, kwargs)
 
             # Prefill only.
             if hidden_states.shape[1] <= 1:
                 return
 
-            if hidden_states.shape[1] != self.visual_mask.numel():
+            if self.visual_mask is None:
                 raise RuntimeError(
-                    f"{key}: unexpected sequence length "
-                    f"{hidden_states.shape[1]}, expected "
-                    f"{self.visual_mask.numel()}."
+                    f"{key}: visual-token mask was not captured "
+                    "from the input embedding module."
                 )
 
-            # Override Qwen3Model.forward's assignment.
+            seq_len = hidden_states.shape[1]
+            expected = self.visual_mask.numel()
+
+            # Verify that no token compression occurred.
+            if seq_len != expected:
+                raise RuntimeError(
+                    f"{key}: sequence length changed!\n"
+                    f"  Current length: {seq_len}\n"
+                    f"  Original length: {expected}"
+                )
+
+            # Existing local Qwen attention instrumentation.
+            # This does not activate a token compressor.
             module.keep_attn = True
+            module.last_attn = None
 
         return hook
 
+    # Extract last-prompt-token-to-visual attention.
     def _make_attention_hook(self, layer_idx):
-
         key = f"layer{layer_idx}"
-
-        def hook(module, args, output):
+        def hook(module, args, kwargs, output):
 
             if key in self.scores:
                 return
 
-            if self.visual_mask is None:
-                return
-
-            hidden_states = args[0]
+            hidden_states = self._get_hidden_states(args, kwargs)
 
             if hidden_states.shape[1] <= 1:
                 return
 
+            if self.visual_mask is None:
+                raise RuntimeError(f"{key}: missing visual-token mask.")
             attn = getattr(module, "last_attn", None)
 
             if attn is None:
                 raise RuntimeError(
-                    f"{key}: decoder_layer.last_attn is None. "
+                    f"{key}: decoder_layer.last_attn is None.\n"
                     "Check whether keep_attn=True enables "
-                    "attention weight extraction."
+                    "attention extraction without VTC."
                 )
 
-            # Expected shape: [1, H, L, L].
-            if attn.ndim != 4 or attn.shape[0] != 1:
-                raise RuntimeError(
-                    f"{key}: unexpected attention shape "
-                    f"{tuple(attn.shape)}."
+            try:
+                # Expected shape: [B, H, Q, K].
+                if attn.ndim != 4 or attn.shape[0] != 1:
+                    raise RuntimeError(f"{key}: unexpected attention shape {tuple(attn.shape)}.")
+
+                seq_len = self.visual_mask.numel()
+
+                if attn.shape[-2:] != (seq_len, seq_len):
+                    raise RuntimeError(
+                        f"{key}: attention shape mismatch:\n"
+                        f"  Actual: {tuple(attn.shape)}\n"
+                        f"  Expected: [1, H, "
+                        f"{seq_len}, {seq_len}]"
+                    )
+
+                # FastV criterion:
+                #
+                # [1, H, L, L]
+                #     -> [H, L]
+                #     -> [L]
+                #
+                # Last prompt token as query.
+                # Average across attention heads.
+                scores = (attn[0, :, -1, :].float().mean(dim=0))
+                mask = self.visual_mask.to(scores.device)
+                visual_scores = scores[mask]
+                if visual_scores.numel() != self.expected_tokens:
+                    raise RuntimeError(
+                        f"{key}: unexpected number of "
+                        "visual attention scores."
+                    )
+
+                if not torch.isfinite(visual_scores).all():
+                    raise RuntimeError(
+                        f"{key}: non-finite attention weights."
+                    )
+
+                if (visual_scores < 0).any():
+                    raise RuntimeError(
+                        f"{key}: negative attention weights."
+                    )
+
+                # Store only the visual-token attention vector.
+                self.scores[key] = visual_scores.detach().cpu().numpy()
+
+                # Total probability mass allocated to vision.
+                self.visual_mass[key] = float(
+                    visual_scores.sum().item()
                 )
 
-            seq_len = self.visual_mask.numel()
-
-            if attn.shape[-2:] != (seq_len, seq_len):
-                raise RuntimeError(
-                    f"{key}: attention shape mismatch: "
-                    f"{tuple(attn.shape)}, expected "
-                    f"[1, H, {seq_len}, {seq_len}]."
-                )
-
-            # Exact FastV importance computation.
-            #
-            # [1, H, L, L]
-            # -> [H, L]
-            # -> [L]
-            #
-            # Convert only the final query row to FP32.
-            scores = attn[0, :, -1, :].float().mean(dim=0)
-
-            mask = self.visual_mask.to(scores.device)
-
-            visual_scores = scores[mask]
-
-            if not torch.isfinite(visual_scores).all():
-                raise RuntimeError(
-                    f"{key}: non-finite attention weights."
-                )
-
-            self.scores[key] = (
-                visual_scores.detach().cpu().numpy()
-            )
-
-            # Absolute attention mass allocated to visual tokens.
-            self.visual_mass[key] = float(
-                visual_scores.sum().item()
-            )
-
-            # We use the FixedPooling compressor during analysis,
-            # so no downstream compressor needs last_attn.
-            module.last_attn = None
-            module.keep_attn = False
+            finally:
+                # Release the full attention matrix immediately.
+                # No compressor consumes these cached weights.
+                module.last_attn = None
+                module.keep_attn = False
 
         return hook
 
+    # Remove hooks and release cached attention.
     def close(self):
 
         for handle in self.handles:
@@ -219,6 +300,9 @@ class VisualAttentionCapture:
 
         self.handles.clear()
 
+        for layer in self.model.language_model.model.layers:
+            layer.last_attn = None
+            layer.keep_attn = False
 
 # ============================================================
 # Attention extraction
@@ -241,7 +325,21 @@ def extract_attention(
         max_pixels=max_pixels,
     )
 
-    capture = VisualAttentionCapture(model)
+    # Native NEO spatial downsampling remains unchanged.
+    factor = model.vision_model.embeddings.downsample_factor
+
+    height = int(grid_hw[0, 0].item()) // factor
+    width = int(grid_hw[0, 1].item()) // factor
+
+    expected_tokens = height * width
+
+    print(
+        f"Expected visual grid: {height} x {width} "
+        f"({expected_tokens} tokens)",
+        flush=True,
+    )
+
+    capture = VisualAttentionCapture(model=model, expected_tokens=expected_tokens)
 
     try:
 
@@ -259,24 +357,30 @@ def extract_attention(
     finally:
         capture.close()
 
+    if capture.visual_mask is None:
+        raise RuntimeError(
+            "Failed to capture native visual-token positions "
+            "from the input embedding module."
+        )
+
+    # Require successful extraction from every decoder layer
+    expected_layers = [
+        f"layer{i}"
+        for i in range(1, capture.num_layers + 1)
+    ]
+
     missing = [
-        key for key, _ in STAGE_NAMES
+        key for key in expected_layers
         if key not in capture.scores
     ]
 
     if missing:
         raise RuntimeError(
-            f"Missing attention scores: {missing}."
+            f"Missing attention scores: {missing}"
         )
 
-    factor = model.vision_model.embeddings.downsample_factor
-
-    height = int(grid_hw[0, 0].item()) // factor
-    width = int(grid_hw[0, 1].item()) // factor
-
-    expected_tokens = height * width
-
-    for key, _ in STAGE_NAMES:
+    # Validate identical visual-token count across all layers.
+    for key in expected_layers:
 
         scores = capture.scores[key]
 
@@ -287,6 +391,12 @@ def extract_attention(
                 f"({height} x {width})."
             )
 
+    print(
+        f"Successfully captured attention from "
+        f"all {capture.num_layers} decoder layers.",
+        flush=True,
+    )
+
     return (
         capture.scores,
         capture.visual_mass,
@@ -294,6 +404,9 @@ def extract_attention(
         width,
     )
 
+# ============================================================
+# Attention statistics
+# ============================================================
 
 def print_attention_statistics(key, scores, visual_mass):
 
@@ -308,6 +421,14 @@ def print_attention_statistics(key, scores, visual_mass):
     )
 
 
+def sorted_layer_keys(scores):
+
+    return sorted(
+        scores.keys(),
+        key=lambda key: int(key.removeprefix("layer")),
+    )
+
+
 # ============================================================
 # Color limits
 # ============================================================
@@ -315,10 +436,10 @@ def print_attention_statistics(key, scores, visual_mass):
 def color_limits(arrays, robust=False):
 
     values = np.concatenate([
-        x.reshape(-1) for x in arrays
+        x.reshape(-1)
+        for x in arrays
     ])
 
-    # Attention weights are nonnegative.
     vmin = 0.0
 
     if robust:
@@ -338,13 +459,15 @@ def color_limits(arrays, robust=False):
 def plot_spatial_attention(
     results,
     output_dir,
+    model_name,
+    stage_names,
     robust_color=False,
 ):
 
     n_images = len(results)
 
     images_per_row = 2
-    stages_per_image = 2
+    stages_per_image = len(stage_names)
 
     n_rows = (
         n_images + images_per_row - 1
@@ -355,7 +478,7 @@ def plot_spatial_attention(
     fig, axes = plt.subplots(
         n_rows,
         n_cols,
-        figsize=(18, 4.5 * n_rows),
+        figsize=(4.5 * n_cols, 4.5 * n_rows),
         squeeze=False,
         constrained_layout=True,
     )
@@ -368,14 +491,12 @@ def plot_spatial_attention(
 
         attention_maps = [
             result["scores"][key].reshape(height, width)
-            for key, _ in STAGE_NAMES
+            for key, _ in stage_names
         ]
 
-        # Shared absolute scale within each image.
-        vmin, vmax = color_limits(
-            attention_maps,
-            robust=robust_color,
-        )
+        # Shared absolute scale across selected layers
+        # for the same image.
+        vmin, vmax = 0, 0.001
 
         row = image_idx // images_per_row
 
@@ -385,9 +506,10 @@ def plot_spatial_attention(
 
         image_axes = []
 
-        for stage_idx, ((key, label), attention_map) in enumerate(
-            zip(STAGE_NAMES, attention_maps)
-        ):
+        for stage_idx, (
+            (key, label),
+            attention_map,
+        ) in enumerate(zip(stage_names, attention_maps)):
 
             ax = axes[row, col_start + stage_idx]
 
@@ -446,25 +568,32 @@ def plot_spatial_attention(
 
         for stage_idx in range(stages_per_image):
 
-            axes[row, col_start + stage_idx].axis("off")
+            axes[
+                row,
+                col_start + stage_idx
+            ].axis("off")
+
+    layer_numbers = [
+        label.rsplit(" ", 1)[-1]
+        for _, label in stage_names
+    ]
 
     fig.suptitle(
-        "NEO last-prompt-token-to-visual attention\n"
-        "Head-averaged attention at LLM layers 1 and 2",
+        f"{model_name}: Native visual attention\n"
+        "Head-averaged last-prompt-token attention "
+        f"at layers {', '.join(layer_numbers)}",
         fontsize=15,
     )
 
     suffix = "_robust" if robust_color else ""
 
-    layer_numbers = "_vs_".join(
-        label.rsplit(" ", 1)[-1]
-        for _, label in STAGE_NAMES
-    )
+    model_tag = model_name.replace("/", "_")
+    layer_tag = "_vs_".join(layer_numbers)
 
     out_path = os.path.join(
         output_dir,
-        f"NEO_visual_attention_spatial_"
-        f"{n_images}images{suffix}_layers_{layer_numbers}.png",
+        f"{model_tag}_visual_attention_spatial_"
+        f"{n_images}images{suffix}_layers_{layer_tag}.png",
     )
 
     fig.savefig(
@@ -478,12 +607,15 @@ def plot_spatial_attention(
     print(f"Saved: {out_path}", flush=True)
 
 
-
 # ============================================================
 # Figure 2: Layer-wise average visual attention
 # ============================================================
 
-def plot_layerwise_attention(results, output_dir):
+def plot_layerwise_attention(
+    results,
+    output_dir,
+    model_name,
+):
 
     fig, ax = plt.subplots(
         figsize=(12, 5),
@@ -494,18 +626,13 @@ def plot_layerwise_attention(results, output_dir):
 
         scores = result["scores"]
 
-        # Sort layers numerically, not lexicographically.
-        layer_keys = sorted(
-            scores.keys(),
-            key=lambda key: int(key.removeprefix("layer")),
-        )
+        layer_keys = sorted_layer_keys(scores)
 
         layer_numbers = [
             int(key.removeprefix("layer"))
             for key in layer_keys
         ]
 
-        # Average attention weight across all visual tokens.
         mean_attention = [
             scores[key].mean()
             for key in layer_keys
@@ -520,7 +647,10 @@ def plot_layerwise_attention(results, output_dir):
             label=result["name"],
         )
 
-    ax.set_xlabel("LLM decoder layer", fontsize=12)
+    ax.set_xlabel(
+        "LLM decoder layer",
+        fontsize=12,
+    )
 
     ax.set_ylabel(
         "Average visual-token attention weight",
@@ -528,7 +658,7 @@ def plot_layerwise_attention(results, output_dir):
     )
 
     ax.set_title(
-        "NEO layer-wise last-prompt-token-to-visual attention",
+        f"{model_name}: Native layer-wise visual attention",
         fontsize=14,
     )
 
@@ -539,7 +669,10 @@ def plot_layerwise_attention(results, output_dir):
     )
 
     ax.set_xticks(
-        [1] + list(range(5, max_layer + 1, 5))
+        sorted(set(
+            [1, max_layer]
+            + list(range(5, max_layer + 1, 5))
+        ))
     )
 
     ax.set_xlim(1, max_layer)
@@ -558,9 +691,12 @@ def plot_layerwise_attention(results, output_dir):
 
     ax.legend(fontsize=11)
 
+    model_tag = model_name.replace("/", "_")
+
     out_path = os.path.join(
         output_dir,
-        f"NEO_visual_attention_layerwise_{len(results)}images.png",
+        f"{model_tag}_visual_attention_layerwise_"
+        f"{len(results)}images.png",
     )
 
     fig.savefig(
@@ -574,6 +710,102 @@ def plot_layerwise_attention(results, output_dir):
     print(f"Saved: {out_path}", flush=True)
 
 
+# ============================================================
+# Figure 3: Layer-wise total visual attention mass
+# ============================================================
+
+def plot_layerwise_visual_mass(
+    results,
+    output_dir,
+    model_name,
+):
+
+    fig, ax = plt.subplots(
+        figsize=(12, 5),
+        constrained_layout=True,
+    )
+
+    for result in results:
+
+        visual_mass = result["visual_mass"]
+
+        layer_keys = sorted_layer_keys(visual_mass)
+
+        layer_numbers = [
+            int(key.removeprefix("layer"))
+            for key in layer_keys
+        ]
+
+        masses = [
+            visual_mass[key]
+            for key in layer_keys
+        ]
+
+        ax.plot(
+            layer_numbers,
+            masses,
+            marker="o",
+            markersize=3,
+            linewidth=1.8,
+            label=result["name"],
+        )
+
+    max_layer = max(
+        int(key.removeprefix("layer"))
+        for result in results
+        for key in result["visual_mass"]
+    )
+
+    ax.set_xlabel(
+        "LLM decoder layer",
+        fontsize=12,
+    )
+
+    ax.set_ylabel(
+        "Total visual attention mass",
+        fontsize=12,
+    )
+
+    ax.set_title(
+        f"{model_name}: Attention mass allocated to vision",
+        fontsize=14,
+    )
+
+    ax.set_xticks(
+        sorted(set(
+            [1, max_layer]
+            + list(range(5, max_layer + 1, 5))
+        ))
+    )
+
+    ax.set_xlim(1, max_layer)
+    ax.set_ylim(bottom=0)
+
+    ax.grid(
+        linestyle="--",
+        alpha=0.3,
+    )
+
+    ax.legend(fontsize=11)
+
+    model_tag = model_name.replace("/", "_")
+
+    out_path = os.path.join(
+        output_dir,
+        f"{model_tag}_visual_attention_mass_"
+        f"{len(results)}images.png",
+    )
+
+    fig.savefig(
+        out_path,
+        dpi=220,
+        bbox_inches="tight",
+    )
+
+    plt.close(fig)
+
+    print(f"Saved: {out_path}", flush=True)
+
 
 # ============================================================
 # Main
@@ -586,34 +818,6 @@ def main():
     parser.add_argument(
         "--model_base",
         default=shared.MODEL_BASE,
-    )
-
-    parser.add_argument(
-        "--llm_drip_path",
-        default=llm_viz.DEFAULT_CHECKPOINT,
-    )
-
-    parser.add_argument(
-        "--adapter_path",
-        default=None,
-    )
-
-    parser.add_argument(
-        "--compression_ratio",
-        type=float,
-        default=0.5,
-    )
-
-    parser.add_argument(
-        "--compression_layer",
-        type=int,
-        default=2,
-    )
-
-    parser.add_argument(
-        "--temperature",
-        type=float,
-        default=0.1,
     )
 
     parser.add_argument(
@@ -655,16 +859,24 @@ def main():
         help="Use the 99th percentile as the color maximum.",
     )
 
+    parser.add_argument(
+        "--layers",
+        type=int,
+        nargs="+",
+        default=[1, 2],
+        help="Decoder layers to visualize spatially (1-indexed).",
+    )
+
     args = parser.parse_args()
 
     if args.num_images < 1:
-
-        raise ValueError("--num_images must be at least 1")
-
-    if args.compression_layer != 2:
-
         raise ValueError(
-            "Use --compression_layer 2 for this analysis."
+            "--num_images must be at least 1."
+        )
+
+    if any(layer < 1 for layer in args.layers):
+        raise ValueError(
+            "Decoder layers must be 1-indexed."
         )
 
     # ========================================================
@@ -678,68 +890,40 @@ def main():
     ][:args.num_images]
 
     if not image_paths:
-
         raise ValueError(
             f"No images found in {args.image_dir}"
         )
 
     # ========================================================
-    # Load model
+    # Load original NEO model
     # ========================================================
 
-    model, tokenizer = llm_viz.build_model(
-        args.model_base,
-        args.llm_drip_path,
-        args.compression_ratio,
-        args.compression_layer,
-        args.temperature,
+    model, tokenizer = build_model(args.model_base)
+
+    num_layers = len(
+        model.language_model.model.layers
     )
 
-    if args.adapter_path:
-
-        from peft import PeftModel
-
-        model.language_model = PeftModel.from_pretrained(
-            model.language_model,
-            args.adapter_path,
-            is_trainable=False,
+    if max(args.layers) > num_layers:
+        raise ValueError(
+            f"Requested layer {max(args.layers)}, "
+            f"but model only has {num_layers} layers."
         )
 
-        print(
-            f"Loaded LoRA adapter: {args.adapter_path}",
-            flush=True,
-        )
-
-    else:
-
-        print(
-            "Using base NEO-SFT (no trained LoRA adapter).",
-            flush=True,
-        )
-
-    model.eval()
-
-    # ========================================================
-    # Disable ALL LLM-stage compression for attention analysis
-    # ========================================================
-    language_model = model.language_model
-    if hasattr(language_model, "get_base_model"):
-        language_model = language_model.get_base_model()
-    qwen = language_model.model
-    qwen.llm_compressor = None
-
-    print(
-        "LLM-stage compression disabled. "
-        "All decoder layers retain the full token sequence.",
-        flush=True,
+    stage_names = tuple(
+        (f"layer{layer}", f"LLM layer {layer}")
+        for layer in args.layers
     )
 
-    os.makedirs(args.output_dir, exist_ok=True)
+    os.makedirs(
+        args.output_dir,
+        exist_ok=True,
+    )
 
     results = []
 
     # ========================================================
-    # Extract visual attention
+    # Extract native visual attention
     # ========================================================
 
     for image_idx, image_path in enumerate(image_paths):
@@ -749,17 +933,19 @@ def main():
         )[0]
 
         print(
-            f"\n[{image_idx + 1}/{len(image_paths)}] {name}",
+            f"\n{'=' * 60}\n"
+            f"[{image_idx + 1}/{len(image_paths)}] {name}\n"
+            f"{'=' * 60}",
             flush=True,
         )
 
         scores, visual_mass, height, width = extract_attention(
-            model,
-            tokenizer,
-            image_path,
-            args.prompt,
-            args.min_pixels,
-            args.max_pixels,
+            model=model,
+            tokenizer=tokenizer,
+            image_path=image_path,
+            prompt=args.prompt,
+            min_pixels=args.min_pixels,
+            max_pixels=args.max_pixels,
         )
 
         print(
@@ -768,7 +954,7 @@ def main():
             flush=True,
         )
 
-        for key, _ in STAGE_NAMES:
+        for key in sorted_layer_keys(scores):
 
             print_attention_statistics(
                 key,
@@ -791,11 +977,14 @@ def main():
     plot_spatial_attention(
         results,
         args.output_dir,
+        args.model_base,
+        stage_names,
         robust_color=args.robust_color,
     )
     plot_layerwise_attention(
         results,
         args.output_dir,
+        args.model_base,
     )
 
 if __name__ == "__main__":

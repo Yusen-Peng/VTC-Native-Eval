@@ -1,14 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_20
-#SBATCH --output=NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_20.log
+#SBATCH --job-name=NEO_continue_SFT_9B_LLM_DRIP_2x_layer7
+#SBATCH --output=NEO_continue_SFT_9B_LLM_DRIP_2x_layer7.log
 #SBATCH --account=PAS2836
-#SBATCH --partition=nextgen
+#SBATCH --partition=quad
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=128G
-#SBATCH --time=15:00:00
+#SBATCH --time=20:00:00
 
 module load miniconda3/24.1.2-py310
 conda deactivate
@@ -18,7 +18,8 @@ cd /users/PAS2912/yusenpeng/VTC-Eval/VLMEvalKit/vlmeval/VLMTrainKit
 
 MASTER_ADDR=${MASTER_ADDR:-"127.0.0.1"}
 MASTER_PORT=${MASTER_PORT:-$(shuf -i 20001-29999 -n 1)}
-mllm="Paranioar/NEO1_0-2B-SFT"
+# mllm="Paranioar/NEO1_0-2B-SFT"
+mllm="Paranioar/NEO1_0-9B-SFT"
 
 export HF_HOME="/fs/scratch/PAS2836/yusenpeng_cache/huggingface"
 export HF_DATASETS_CACHE="${HF_HOME}/datasets"
@@ -36,7 +37,7 @@ entry_file="./neo/train/train.py"
 
 datasets="llava_665k%10"
 
-run_name="NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_20"
+run_name="NEO_continue_SFT_9B_LLM_DRIP_2x_layer7"
 output_dir="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/${run_name}"
 
 args=(
@@ -78,7 +79,7 @@ args=(
     --llm_vtc_method "llm_drip"
     --llm_drip_temperature 0.1
     --llm_compression_ratio 0.5
-    --compression_layer 20
+    --compression_layer 7
 
 )
 

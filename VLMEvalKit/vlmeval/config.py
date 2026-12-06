@@ -2333,6 +2333,18 @@ neo_series = {
         drip_path="/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_8x/drip.bin",
     ),
 
+    "NEO-9B-SFT-OV-LLaVA-llava66k-DRIP-2x-two-tailed": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="drip",
+        compression_ratio=0.5,
+        drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x/drip.bin",
+    ),
 
     "NEO-2B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer1": partial(
         NEOChat,
@@ -2343,6 +2355,29 @@ neo_series = {
         compression_layer=1,
         llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_1/llm_drip.bin"
     ),
+
+    "NEO-9B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer1": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer1",
+        llm_vtc_method="llm_drip",
+        llm_compression_ratio=0.5,
+        compression_layer=1,
+        llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer1/llm_drip.bin"
+    ),
+
+
+
+    "NEO-9B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer7": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer7",
+        llm_vtc_method="llm_drip",
+        llm_compression_ratio=0.5,
+        compression_layer=7,
+        llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer7/llm_drip.bin"
+    ),
+
 
     "NEO-2B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer13": partial(
         NEOChat,

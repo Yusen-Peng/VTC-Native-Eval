@@ -1,6 +1,7 @@
 ---
 slug: drip-transformer
-title: "Does replacing DRIP/VLVLM's per-token MLP boundary predictor with a lightweight Transformer improve OCR and close the gap to ToMe on NEO-2B?"
+title: Does replacing DRIP/VLVLM's per-token MLP boundary predictor with a lightweight
+  Transformer improve OCR and close the gap to ToMe on NEO-2B?
 project: vtc
 type: direction
 cluster: ascend
@@ -9,10 +10,10 @@ wake: on_jobs
 budget_gpu_hours: 80
 spent_gpu_hours: 0
 max_jobs_in_flight: 6
-jobs: []
+jobs: [8945058, 8945059, 8945060, 8945061]
 jobs_archived: []
-last_wake: null
-next_id: 1
+last_wake: "2026-12-08 12:10"
+next_id: 2
 backend: null
 model: null
 effort: null
@@ -128,3 +129,4 @@ Replacing the per-token MLP with a **bottlenecked 2D-RoPE Transformer boundary p
 
 ## Log
 One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobids> | eNNN done <metric> | paused: <reason>`
+2026-12-08 12:10  e001 submitted 8945058,8945059,8945060,8945061 (Tier-1 unit/grad/timing PASS; Tier-2 debug-nextgen NEO-2B grad+FLOPs probe & fresh+resume smoke)

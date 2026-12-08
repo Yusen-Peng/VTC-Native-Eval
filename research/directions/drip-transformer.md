@@ -8,11 +8,16 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 0
+spent_gpu_hours: 0.18
 max_jobs_in_flight: 6
-jobs: [8945058, 8945059, 8945060, 8945061]
-jobs_archived: []
-last_wake: "2026-12-08 12:10"
+jobs:
+- 8945059
+- 8945060
+- 8945061
+- 8945273
+jobs_archived:
+- 8945058
+last_wake: 2026-12-08 12:25
 next_id: 2
 backend: null
 model: null
@@ -130,3 +135,4 @@ Replacing the per-token MLP with a **bottlenecked 2D-RoPE Transformer boundary p
 ## Log
 One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobids> | eNNN done <metric> | paused: <reason>`
 2026-12-08 12:10  e001 submitted 8945058,8945059,8945060,8945061 (Tier-1 unit/grad/timing PASS; Tier-2 debug-nextgen NEO-2B grad+FLOPs probe & fresh+resume smoke)
+2026-12-08 12:25  e001 8945058 FAILED (vlmeval import disabled autograd); fixed in ee75a4c, resubmitted e001_probe as 8945273 (.sha/ee75a4c); smoke 8945059 running (flagged BP grad explosion & boundary_rate drift)

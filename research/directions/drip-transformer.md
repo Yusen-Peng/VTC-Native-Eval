@@ -6,9 +6,9 @@ type: direction
 cluster: ascend
 status: active
 wake: on_jobs
-budget_gpu_hours: 100
+budget_gpu_hours: 80
 spent_gpu_hours: 0
-max_jobs_in_flight: 4
+max_jobs_in_flight: 6
 jobs: []
 jobs_archived: []
 last_wake: null
@@ -25,21 +25,106 @@ direction on the next tick when `now`, otherwise only when a listed job finishes
 they feed the GPU-hour accounting). `budget_gpu_hours` is a hard stop. `model`/`effort`/`max_turns`/`timeout_minutes` override the registry defaults for this direction only (null = registry). Optional `max_wakes: N` pauses the direction after N wakes.
 
 ## Goal
-What question this direction answers and what result would settle it.
+Determine whether replacing DRIP/VLVLM's per-token MLP boundary predictor (`2048 -> 4096 -> 1`, no cross-token interaction) with a lightweight 2D-RoPE Transformer boundary predictor (with differentiable downsampling so LLM-loss gradients actually train the boundaries) improves NEO-2B OCR and general-VQA accuracy at equal compression ratios and comparable prefill FLOPs/latency, closing or beating the gap to training-free ToMe.
+
+Reference baselines on NEO-2B-SFT (LLaVA@66K continual SFT where applicable, from `context/tab_training_based_2026-11-15.tex`, `sft-4x8x` e010/e011, and `vlmeval/results/flops.csv`):
+
+| method (2B) | ratio | MMBench | MME | MMMU | RWQA | TextVQA | DocVQA | OCRBench | ChartQA | TFLOPs (2048²) | Latency (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| NEO-2B-SFT (uncompressed) | 1x | 76.20 | 1565.7 | 48.33 | 62.74 | 73.94 | 89.86 | 77.0 | 81.00 | 13.56 | 567.8 |
+| ToMe (training-free) | 2x | 74.57 | 1551.2 | 48.67 | 62.22 | 66.35 | 86.13 | 45.0 | 80.24 | 5.82 | 222.5 |
+| DRIP MLP (naive top-k, 2x) | 2x | 68.72 | 1506.8 | 45.55 | 53.07 | 32.88 | 46.52 | 18.5 | 38.08 | 5.85 | 221.3 |
+| DRIP MLP (two-tailed 5:5) | 2x | 75.08 | 1538.0 | 47.22 | 59.34 | 58.94 | 80.04 | 40.6 | 68.12 | 5.85 | 221.3 |
+| ToMe (training-free) | 4x | 69.67 | 1427.5 | 46.56 | 56.99 | 47.91 | 67.01 | 16.6 | 73.24 | 2.72 | 118.6 |
+| DRIP MLP (two-tailed 5:5) | 4x | 68.47 | 1444.6 | 44.67 | 54.51 | 40.28 | 55.96 | 11.6 | 44.08 | 2.74 | 116.2 |
+| Random + SFT | 4x | 67.78 | 1428.1 | 46.44 | 53.33 | 18.01 | 17.28 | 5.6 | 21.32 | 2.70 | 115.6 |
+| ToMe (training-free) | 8x | 57.99 | 1151.1 | 43.78 | 51.37 | 29.90 | 38.48 | 6.8 | 48.56 | 1.36 | 118.3 |
+| DRIP MLP (two-tailed 5:5) | 8x | 59.97 | 1265.8 | 43.33 | 49.93 | 22.48 | 28.66 | 5.2 | 23.72 | 1.38 | 115.8 |
+
+Settled when:
+1. Primary discriminator at **4x** (where MLP-DRIP trails ToMe by 11.1 DocVQA and 29.2 ChartQA): Transformer-DRIP is trained on the identical LLaVA@66K recipe, evaluated on the gate (MMBench + DocVQA) under both naive top-k and two-tailed 5:5 selection, and either beats MLP-DRIP 4x cleanly (**DocVQA >= 60.0**, i.e., >= +4.0 over 55.96, with MMBench >= 68.5 and total 2048² prefill overhead <= +0.10 TFLOPs / <= +15 ms over MLP-DRIP) or is shown not to beat MLP-DRIP after one diagnostic follow-up.
+2. If 4x beats MLP-DRIP cleanly: full 8-benchmark rows + TFLOPs/latency at 4x, 2x, and 8x to place Transformer-DRIP directly on the `tab:training-based` and FLOPs/latency Pareto plots against MLP-DRIP and ToMe.
 
 ## Theory
-Why it might work. Cite the proposal / paper sections. Note the strongest counter-argument.
+In encoder-based VLMs (e.g. LLaVA with CLIP ViT), visual tokens entering DRIP have already passed through 24 ViT self-attention layers, so each token already encodes neighborhood context. In NEO (encoder-free, `VTC-Native-Eval.tex` RQ1/RQ3, `modeling_neo_vit.py`), tokens enter the compressor directly after `patch_embedding` (16x16 Conv2d + GELU), 2D RoPE, and `dense_embedding` (2x2 Conv2d stride 2) — **zero cross-token mixing**.
+
+Existing MLP-DRIP (`compressors/drip_modules/BP.py`) has two structural weaknesses in this setting:
+1. **Zero spatial/cross-token context:** `BoundaryPredictor` is `Linear(2048, 4096) -> GELU -> Linear(4096, 1)` applied independently to every patch. It cannot compare adjacent patches to detect redundancy, text-line boundaries, or allocate the token budget across dense vs. blank regions of a page. By contrast, ToMe computes pairwise token similarity and beats MLP-DRIP on OCR at every ratio (DocVQA +6.1 / +11.1 / +9.8; ChartQA +12.1 / +29.2 / +24.8 at 2x / 4x / 8x).
+2. **Broken LM-loss gradient flow in stock `BP.py` (critical code finding):** `BP.py:13` casts `boundaries = boundaries.to(dtype=torch.long).clone()` inside `downsample()` and uses integer `==` for segment membership. That **completely detaches the LLM cross-entropy loss from `boundary_predictor`**: the MLP only ever received gradient from `calc_loss(soft_boundaries)` (the Binomial count prior), explaining why MLP-DRIP was insensitive to LR/temperature and needed the two-tailed 5:5 heuristic to rescue OCR (46.5 -> 80.0 DocVQA at 2x). Note that `compressors/drip_modules/BP_alternative.py` already provides `diff_downsample()` using a piecewise-linear box kernel (`box(diff + 1) - box(diff)`) so gradients from the LLM loss propagate through `hard_boundaries` (STE) into the boundary predictor.
+3. **Hidden optimizer bug in `trainer.py`:** `LoRATrainer` defines `create_optimizer` twice (lines 33 and 162); line 162 shadows line 33, so `DRIP_LR = 1e-3` is dead code and only `--compressor_learning_rate` sets a distinct compressor LR.
+
+Replacing the per-token MLP with a **bottlenecked 2D-RoPE Transformer boundary predictor** (e.g., `Linear(D_llm, d_bp)` -> 1–2 Pre-Norm self-attention + FFN blocks with 2D RoPE on `(h, w)` -> `LayerNorm` -> `Linear(d_bp, 1)`) paired with **differentiable downsampling** (`diff_downsample`) lets the predictor compare neighboring and global visual patches and receive direct task-loss gradients from NEO-2B. At `d_bp = 512` (8 heads x 64, FFN 2048, 1 layer), it has ~4.2M params and ~0.035 TFLOPs on 4096 tokens — comparable to or cheaper than MLP-DRIP (8.39M params, ~0.052 vision TFLOPs delta).
+
+**Strongest counter-arguments:**
+1. **488 steps of LoRA SFT on LLaVA@66K may be too short** (and too general-VQA-heavy, light on DocVQA/OCR) to train a from-scratch Transformer boundary predictor through noisy RelaxedBernoulli + `diff_downsample` STE gradients — just as `perceiver-learned` found its cross-attention gate barely moved in 488 steps.
+2. **1D raster-order segment averaging (`downsample`) is itself the bottleneck on 2D text/charts:** even with optimal 1D boundary placement, averaging contiguous raster-order patches cannot match ToMe's 2D content-similarity bipartite matching across non-adjacent redundant patches (e.g., whitespace columns or repeated chart backgrounds). If a diagnostic probe shows learned boundaries genuinely track text/edges yet DocVQA still trails ToMe, that directly tests this counter-argument.
 
 ## Hypothesis backlog
-Ordered. The agent takes from the top unless results change the plan, and records why
-when it deviates.
-1.
-2.
+1. **Implementation, gradient/unit verification, FLOPs/latency probe, and training smoke (Tier 1/2, ~0.5 GPU-h).**
+   - Variable changed: new compressor `compressors/drip_transformer.py` (`vtc_method="drip_transformer"`), using a bottlenecked Pre-Norm 2D-RoPE Transformer boundary predictor (`d_bp=512`, `n_layers=1`, `n_heads=8`, `mlp_ratio=4`, fp32 master weights, final logit bias initialized to `logit(compression_ratio)` and final weight small/zero so step-0 boundary rate matches the target ratio) + differentiable downsampling (`diff_downsample` from `BP_alternative.py`, or a verified equivalent; `Binomial(..., validate_args=False)` for `calc_loss`). Support configurable inference selection (`inference_mode="topk" | "two_tailed"`).
+   - Verification before any Tier-3 training:
+     (a) Unit + gradient test (`scripts/test_drip_transformer.py`, desktop `gpu-run` or `debug-nextgen`): verify shapes on variable `(h, w)` grids, exact output token count = `max(1, int(N * ratio))` at 2x/4x/8x, **strictly non-zero gradient from a dummy/real NEO-2B LM loss alone (with `boundary_loss_weight=0`) to every Transformer layer including `q_proj`/`k_proj`/`v_proj`**, and strict checkpoint save/load (`drip_transformer.bin`).
+     (b) Measure 2048x2048 prefill TFLOPs and latency (`scripts/flops.py`, using explicit matmul attention when counting FLOPs so `fvcore` counts attention MACs accurately, and SDPA during training/latency if faster — measure both and document).
+     (c) Fresh + resume training smoke on `debug-nextgen` (`DATASETS=llava_665k%1`, `RATIO=4`, `COMP_LR=1e-3`, `MAX_STEPS=10` then resume to step 12), verifying printed optimizer param-group LRs (`2e-5` LoRA, `1e-3` compressor), finite loss < 1.3, non-zero BP gradient norm, decreasing `boundary_loss`, and bit-identical resume.
+   - Prediction (confidence 0.80): 1L `d_bp=512` Transformer-DRIP adds <= 0.06 TFLOPs and <= 10 ms over MLP-DRIP on 2048x2048 (total 4x <= 2.80 TFLOPs, <= 126 ms); `diff_downsample` delivers non-zero `d(L_LM)/d(theta_BP)` across all attention/FFN weights; smoke reaches loss < 1.25 by step 5 and resumes cleanly at ~90-100 s/step.
+
+2. **4x main training + naive-vs-two-tailed gate eval + boundary diagnostic probe (primary discriminator, ~17.5 GPU-h).**
+   - Variable changed: train 1L `d_bp=512` `drip_transformer` at **4x** on `llava_665k%10` (488 steps, LoRA lr 2e-5, `COMP_LR=1e-3`, `temp=0.1`, `boundary_loss_weight=1.0` matching stock NEO; 4 x 4 h `nextgen` chain).
+   - Evaluate the trained checkpoint on the **gate suite** (MMBench_DEV_EN + DocVQA_VAL) under **both** inference modes: (a) `topk` (naive top-k) and (b) `two_tailed` (5:5 split), ~2 x 2.3 = 4.6 GPU-h.
+   - Run a cheap diagnostic probe (`debug-nextgen`, ~0.1 GPU-h) on 32 DocVQA + 32 MMBench images: measure boundary probability histogram/entropy, spatial variance vs. patch gradient/ink density, and fraction of boundaries placed on high-detail patches vs. uniform background (compare side-by-side against the trained MLP-DRIP 4x checkpoint from `sft-4x8x`).
+   - Prediction (confidence 0.55): Transformer-DRIP 4x reaches **DocVQA 61 +/- 4** and **MMBench 69.5 +/- 2.0** (beating MLP-DRIP 55.96 / 68.47 by ~+5 DocVQA, still ~6 pts below ToMe 67.01 due to 1D raster merging); unlike MLP-DRIP (where naive top-k trailed two-tailed by >30 pts at 2x), **naive top-k matches or beats two-tailed within 3 DocVQA** because the Transformer receives real LM-loss gradients and spatial context.
+
+3. **Conditional branch based on item 2 (~15–20 GPU-h):**
+   - **Branch A (if item 2 beats MLP-DRIP 4x cleanly: DocVQA >= 60.0 and MMBench >= 68.5):**
+     - Complete the remaining 6 benchmarks at 4x for the winning inference mode (+2.2 GPU-h) so the full 4x row is complete.
+     - Run ONE architectural/optimization follow-up at 4x (~15.5 GPU-h): **2-layer `d_bp=512`** Transformer BP (or `COMP_LR=3e-4` if item 2 had unstable/noisy BP grad norms) + gate eval, testing whether extra depth (2-hop 2D context) closes more of the remaining gap to ToMe (67.01 DocVQA). Prediction (confidence 0.50): 2-layer gains +1.5 to +3.5 DocVQA over 1-layer at <= +0.04 TFLOPs / +4 ms.
+   - **Branch B (if item 2 scores DocVQA < 60.0 or boundary probs collapse / fail to separate detail from background):**
+     - Use the item-2 diagnostic probe and training logs (`boundary_loss`, BP grad norm, LM-vs-prior gradient ratio) to diagnose the cause (e.g., `diff_downsample` gradient magnitude too small vs `boundary_loss`, `COMP_LR` too high/low, `temp=0.1` saturating `RelaxedBernoulli` gradients, or `boundary_loss_weight` drowning the LM gradient).
+     - Run ONE targeted 4x fix + gate eval (~15.5 GPU-h) addressing the diagnosed failure mode (e.g., `temp=0.5` + tuned `boundary_loss_weight` or `COMP_LR=3e-4`, or testing an H-Net-style adjacent cosine/attention transition head on top of the Transformer hidden states). Prediction (confidence 0.45): targeted fix raises DocVQA by >= +4 pts over item 2; if it still stays <= 58.0 DocVQA (within 2 pts of MLP-DRIP 55.96), stop and report the negative/parity result with the probe evidence.
+
+4. **Only if 4x beats MLP-DRIP cleanly (DocVQA >= 60.0 at 4x): 2x and 8x full rows (~35 GPU-h).**
+   - Train the winning Transformer-DRIP config (from item 2 or 3A) at **2x** and **8x** (2 x ~12.5 GPU-h) and run full 8-benchmark evals on both (2 x ~4.5 GPU-h), using the winning inference mode (`topk` vs `two_tailed`).
+   - Prediction (confidence 0.55): at 2x, DocVQA 83 +/- 3 (vs MLP-DRIP 80.04, ToMe 86.13) and MMBench 75.0 +/- 1.0; at 8x, DocVQA 33 +/- 4 (vs MLP-DRIP 28.66, ToMe 38.48) and MMBench 60.5 +/- 2.0. Generate final score-vs-ratio and FLOPs/latency Pareto PNGs.
 
 ## Constraints
-- Files the agent may change:
-- Fixed protocol (data, eval, seeds, metric, checkpoint selection):
-- Per-experiment ceiling (GPU-hours, walltime):
+- **Files the agent may change:**
+  - `VLMEvalKit/vlmeval/vlm/neo/local_models/compressors/drip_transformer.py` (new compressor, registered as `"drip_transformer"`)
+  - `VLMEvalKit/vlmeval/vlm/neo/local_models/compressors/__init__.py` (import `drip_transformer` so it registers)
+  - Minimal, additive hooks guarded strictly by `vtc_method == "drip_transformer"` (leaving `"drip"`, `"perceiver"`, and all existing methods bit-identical) in:
+    - `VLMEvalKit/vlmeval/vlm/neo/local_models/modeling_neo_vit.py`
+    - `VLMEvalKit/vlmeval/vlm/neo/local_models/modeling_neo_chat.py`
+    - `VLMEvalKit/vlmeval/vlm/neo/neo_chat.py`
+    - `VLMEvalKit/vlmeval/VLMTrainKit/neo/train/argument.py` (new args with backward-compatible defaults, e.g., `--drip_tf_dim`, `--drip_tf_layers`, `--drip_tf_heads`, `--drip_tf_inference_mode`, `--boundary_loss_weight`)
+    - `VLMEvalKit/vlmeval/VLMTrainKit/neo/train/build.py` (fp32 master weights + `reset_parameters()` for `drip_transformer`)
+    - `VLMEvalKit/vlmeval/VLMTrainKit/neo/train/trainer.py` (add `"drip_transformer"` to `TRAINABLE_VTC_METHODS`, log `boundary_loss`, fix `_load_from_checkpoint` for nested `PeftModel` as in `perceiver-learned` `43311d8` so 4 h chain resume works cleanly; do not break existing `drip`/`perceiver` behavior)
+    - `VLMEvalKit/vlmeval/VLMTrainKit/neo/train/train.py` (fix `logging.info` -> `logger.info` on the resume branch)
+  - `VLMEvalKit/vlmeval/VLMTrainKit/SFT_drip_tf.sh` (new launcher following `sft-4x8x`'s `SFT_vtc.sh`, reading `REPO=${REPO:-$SCRATCH/VTC-Native-Eval}`, 4 h segments, saving every 10 steps, exiting 0 if `trainer_state.json` exists at output root)
+  - `scripts/eval_table2.sbatch` (read `REPO=${REPO:-$SCRATCH/VTC-Native-Eval}` and optional `DATASETS` override as in `perceiver-learned`)
+  - `VLMEvalKit/vlmeval/config.py` (append new `NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-*` keys in ONE new block at the end of `neo_series`)
+  - `scripts/flops.py` (add `"drip_transformer"` row measuring both TFLOPs and latency)
+  - `scripts/test_drip_transformer.py` and `scripts/probe_drip_transformer.py` (new unit/grad tests and boundary-map diagnostic probe)
+  - `research/` records, `RESULTS.md` (via `research-results`), and figures under `research/experiments/drip-transformer/figures/`
+- **Files that may NOT change:**
+  - `compressors/drip.py`, `compressors/drip_modules/BP.py`, `compressors/perceiver.py`, `compressors/fixed_pooling.py`, `compressors/tome.py` (keep all existing methods bit-identical)
+  - Existing config keys in `config.py`, existing checkpoints under `$SCRATCH/VTC-Native-Eval-ckpts/output/` (read-only), and `VTC-Native-Eval.tex` at the repo root (report new LaTeX table rows in the experiment records; the user pastes them).
+- **Fixed protocol (matched to `tab:training-based` 2x/4x/8x rows):**
+  - Base model: `Paranioar/NEO1_0-2B-SFT`; dataset: `llava_665k%10` (`/fs/scratch/PAS2836/yusenpeng_dataset/LLaVA_665K`, read-only).
+  - LoRA: `r=64, lora_alpha=128, dropout=0.05`, `learning_rate=2e-5`, global batch 128 (`per_device_train_batch_size=1`, `gradient_accumulation_steps=128`, 1 GPU), 1 epoch = 488 steps, warmup 10, `max_grad_norm=1`, `weight_decay=0.0`, `--max_pixels 4194304 --min_pixels 1310720`, `seed=42`.
+  - Compressor LR: explicitly passed via `--compressor_learning_rate` (do NOT rely on the shadowed `DRIP_LR` constant in `trainer.py`); log and verify actual optimizer param-group LRs in every run.
+  - Checkpoint selection: final (`step 488`, weights at output dir root: `adapter_model.safetensors` + `drip_transformer.bin`), never cherry-picked from an intermediate step.
+  - Eval: `scripts/eval_table2.sbatch` with `MODELS="<keys>"`, `HF_HUB_OFFLINE=1`; gate = `MMBench_DEV_EN`, `DocVQA_VAL`; full = all 8 benchmarks (`MMBench_DEV_EN`, `MME`, `MMMU_DEV_VAL`, `RealWorldQA`, `TextVQA_VAL`, `DocVQA_VAL`, `OCRBench`, `ChartQA_TEST`). Metrics via `scripts/summarize_table2.py` conventions (MME perception only, OCRBench / 10, DocVQA ANLS). Do not run 9B or `OCRBench_v2`.
+- **Per-experiment ceiling & OSC setup:**
+  - Training: 1x A100-40GB (`nextgen`), measured ~88–95 s/step -> ~12.5–13.5 h per 488-step run. Chain **4 x 4 h segments** (`--time=4:00:00`, `--dependency=afterany:<prev>`), saving checkpoints every 10 steps (~15 min). If gating behind a smoke job `$gate`, put `afterok:$gate` on every segment (or submit the chain only after `$gate` succeeds).
+  - Eval: gate = ~2.3 GPU-h (MMBench 23 min + DocVQA 114 min); full 8 benchmarks = ~4.5 GPU-h.
+  - Smokes/probes/FLOPs: desktop `gpu-run` (Tier 1, NEO-2B bf16 fits in 16 GB) or Ascend `debug-nextgen` (Tier 2, 1 h max, waits seconds).
+  - OSC checkout: `/fs/scratch/PAS2836/jacktaylor/wt/vtc/drip-transformer` (env `module load miniconda3/24.1.2-py310; source activate $SCRATCH/conda/envs/neo`, `HF_HOME=$SCRATCH/hf`, `HF_HUB_OFFLINE=1`, `LMUData=$SCRATCH/LMUData`, `unset TRANSFORMERS_CACHE HUGGINGFACE_HUB_CACHE`, `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True`). Checkpoints go to `$SCRATCH/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_*` (never overwrite existing MLP-DRIP checkpoints).
+  - Record the commit SHA with every result row.
+- **Reporting & figures:**
+  - Every experiment record has a hypothesis and numerical prediction with confidence before submission, scored afterwards.
+  - Maintain PNGs under `research/experiments/drip-transformer/figures/`:
+    1. `loss_curves.png`: training loss and `boundary_loss` vs. step overlaid against MLP-DRIP 4x (and 2x/8x once run).
+    2. `score_vs_ratio.png`: MMBench and DocVQA (plus ChartQA/TextVQA) vs. compression ratio (2x/4x/8x) comparing Transformer-DRIP, MLP-DRIP, ToMe, and Random+SFT.
+    3. `boundary_maps.png`: diagnostic visualization of predicted boundary probabilities vs. image content on DocVQA samples (Transformer-DRIP vs. MLP-DRIP).
 
 ## Log
 One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobids> | eNNN done <metric> | paused: <reason>`

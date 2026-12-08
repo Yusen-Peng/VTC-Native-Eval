@@ -10,15 +10,18 @@ wake: on_jobs
 budget_gpu_hours: 80
 spent_gpu_hours: 0.42
 max_jobs_in_flight: 6
-jobs: []
+jobs:
+- 8945705
+- 8945706
+- 8945707
 jobs_archived:
 - 8945058
 - 8945059
 - 8945060
 - 8945061
 - 8945273
-last_wake: 2026-12-08 12:25
-next_id: 2
+last_wake: 2026-12-08 12:56
+next_id: 3
 backend: null
 model: null
 effort: null
@@ -136,3 +139,4 @@ Replacing the per-token MLP with a **bottlenecked 2D-RoPE Transformer boundary p
 One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobids> | eNNN done <metric> | paused: <reason>`
 2026-12-08 12:10  e001 submitted 8945058,8945059,8945060,8945061 (Tier-1 unit/grad/timing PASS; Tier-2 debug-nextgen NEO-2B grad+FLOPs probe & fresh+resume smoke)
 2026-12-08 12:25  e001 8945058 FAILED (vlmeval import disabled autograd); fixed in ee75a4c, resubmitted e001_probe as 8945273 (.sha/ee75a4c); smoke 8945059 running (flagged BP grad explosion & boundary_rate drift)
+2026-12-08 12:56  e001 failed (8945059/60/61 bit-identical resume 0.0 diff & 88.05 s/step PASS, but cumsum diff_downsample caused grad_norm 424-7430 / LoRA starvation 0.000155 / rate runaway 0.249->0.572; 8945273 NEO grad PASS then flops.py sys.path fail); e002 submitted 8945705,8945706,8945707 @ 4fbb11d (sym_merge_downsample + probs STE + flops.py sys.path fix, Tier-1 PASS)

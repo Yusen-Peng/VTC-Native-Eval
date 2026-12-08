@@ -22,14 +22,14 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "VLMEvalKit"))
 try:
     from vlmeval.vlm.neo.local_models.compressors import build_compressor
     from vlmeval.vlm.neo.local_models.compressors.drip_modules.BP import downsample
-    from vlmeval.vlm.neo.local_models.compressors.drip_modules.BP_alternative import diff_downsample
+    from vlmeval.vlm.neo.local_models.compressors.drip_transformer import sym_merge_downsample
 except ModuleNotFoundError:
     # Tier-1 lightweight env (e.g. ~/.venvs/nanogpt) lacks VLMEvalKit's top-level deps (validators, etc.);
     # load the self-contained compressors subpackage directly without triggering vlmeval/__init__.py.
     sys.path.insert(0, os.path.join(REPO_ROOT, "VLMEvalKit", "vlmeval", "vlm", "neo"))
     from local_models.compressors import build_compressor
     from local_models.compressors.drip_modules.BP import downsample
-    from local_models.compressors.drip_modules.BP_alternative import diff_downsample
+    from local_models.compressors.drip_transformer import sym_merge_downsample
 
 
 def test_shapes_and_counts(device: torch.device):
@@ -74,7 +74,7 @@ def test_shapes_and_counts(device: torch.device):
 
 
 def test_diff_downsample_matches_downsample(device: torch.device):
-    print("[2/6] Verifying diff_downsample matches discrete downsample on binary boundaries...")
+    print("[2/6] Verifying sym_merge_downsample matches discrete downsample on binary boundaries...")
     torch.manual_seed(0)
     L, D = 256, 64
     hidden = torch.randn(L, 1, D, device=device, dtype=torch.float32)
@@ -82,11 +82,11 @@ def test_diff_downsample_matches_downsample(device: torch.device):
     b[:, -1] = 1.0
     null = torch.zeros(1, 1, D, device=device)
     out_disc = downsample(b, hidden, null)
-    out_diff = diff_downsample(b, hidden, null)
+    out_diff = sym_merge_downsample(b, hidden, null)
     max_err = (out_disc - out_diff).abs().max().item()
     assert out_disc.shape == out_diff.shape
     assert max_err < 1e-5, f"max_err={max_err}"
-    print(f"  PASS: diff_downsample vs downsample max abs err = {max_err:.2e}")
+    print(f"  PASS: sym_merge_downsample vs downsample max abs err = {max_err:.2e}")
 
 
 def test_sdpa_vs_explicit_consistency(device: torch.device):
@@ -159,7 +159,7 @@ def test_lm_loss_only_gradients(device: torch.device):
         full = f"boundary_predictor.{key}"
         print(f"    grad norm {key:25s} = {norms[full]:.4e}")
 
-    # Also compare grad norm from boundary_loss alone vs LM loss alone
+    # Also compare grad norm from boundary_loss alone vs LM loss alone, and check 16x16 vs 64x64 scaling.
     comp.zero_grad()
     x2 = torch.randn(1, 32, 32, 2048, device=device, dtype=torch.bfloat16)
     comp.forward_with_indices(x2)
@@ -167,7 +167,18 @@ def test_lm_loss_only_gradients(device: torch.device):
     bl_gn = sum(p.grad.detach().float().pow(2).sum().item() for p in comp.parameters()) ** 0.5
     lm_gn = sum(v ** 2 for v in norms.values()) ** 0.5
     print(f"  total BP grad norm: LM-only={lm_gn:.4e}, boundary_loss-only={bl_gn:.4e}, boundary_loss={comp.last_boundary_loss.item():.4f}")
-    print("  PASS: every parameter (including q/k/v/o/mlp/in_proj/head) receives strictly non-zero LM gradient.")
+
+    scale_norms = {}
+    for side in (16, 64):
+        comp.zero_grad()
+        xs = torch.randn(1, side, side, 2048, device=device, dtype=torch.bfloat16)
+        cs, _ = comp.forward_with_indices(xs)
+        dummy_lm(cs).float().pow(2).mean().backward()
+        scale_norms[side] = sum(p.grad.detach().float().pow(2).sum().item() for p in comp.parameters()) ** 0.5
+    scale_ratio = scale_norms[64] / max(scale_norms[16], 1e-12)
+    print(f"  resolution scaling: 16x16={scale_norms[16]:.4e}, 64x64={scale_norms[64]:.4e}, ratio={scale_ratio:.2f}x")
+    assert scale_ratio < 2.0, f"Gradient norm grew excessively with resolution: {scale_ratio:.2f}x"
+    print("  PASS: every parameter (including q/k/v/o/mlp/in_proj/head) receives strictly non-zero, resolution-invariant LM gradient.")
 
 
 def test_checkpoint_roundtrip(device: torch.device):
@@ -267,7 +278,7 @@ def test_real_neo_2b_lm_gradient(device: torch.device, model_path: str):
     config = NEOChatConfig.from_pretrained(model_path)
     config.vision_config.vtc_method = "drip_transformer"
     config.vision_config.compression_ratio = 0.25
-    config.vision_config.drip_temperature = 0.1
+    config.vision_config.drip_temperature = 0.5
     config.vision_config.drip_tf_dim = 512
     config.vision_config.drip_tf_layers = 1
     config.vision_config.drip_tf_heads = 8

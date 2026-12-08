@@ -17,13 +17,13 @@
 # Env:
 #   RATIO                (required: 2|4|8)
 #   DATASETS             (default: llava_665k%10)
-#   COMP_LR              (default: 1e-3)
-#   DRIP_TEMP            (default: 0.1)
+#   COMP_LR              (default: 3e-4)
+#   DRIP_TEMP            (default: 0.5)
 #   DRIP_TF_DIM          (default: 512)
 #   DRIP_TF_LAYERS       (default: 1)
 #   DRIP_TF_HEADS        (default: 8)
 #   DRIP_TF_MLP_RATIO    (default: 4)
-#   BOUNDARY_LOSS_WEIGHT (default: 1.0)
+#   BOUNDARY_LOSS_WEIGHT (default: 2.0)
 #   SUFFIX               (default: "")
 #   SAVE_STEPS           (default: 10)
 #   MAX_STEPS            (optional, smoke only)
@@ -32,13 +32,13 @@ set -euo pipefail
 
 RATIO=${RATIO:?set RATIO=2|4|8}
 DATASETS=${DATASETS:-llava_665k%10}
-COMP_LR=${COMP_LR:-1e-3}
-DRIP_TEMP=${DRIP_TEMP:-0.1}
+COMP_LR=${COMP_LR:-3e-4}
+DRIP_TEMP=${DRIP_TEMP:-0.5}
 DRIP_TF_DIM=${DRIP_TF_DIM:-512}
 DRIP_TF_LAYERS=${DRIP_TF_LAYERS:-1}
 DRIP_TF_HEADS=${DRIP_TF_HEADS:-8}
 DRIP_TF_MLP_RATIO=${DRIP_TF_MLP_RATIO:-4}
-BOUNDARY_LOSS_WEIGHT=${BOUNDARY_LOSS_WEIGHT:-1.0}
+BOUNDARY_LOSS_WEIGHT=${BOUNDARY_LOSS_WEIGHT:-2.0}
 SAVE_STEPS=${SAVE_STEPS:-10}
 
 module reset

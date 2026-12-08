@@ -21,6 +21,12 @@ Writes vlmeval/results/flops.csv (one row per scale x method x ratio), read by t
 import argparse
 import gc
 import os.path as osp
+import sys
+
+# Always prefer the active repo checkout's VLMEvalKit over any editable install in the conda env.
+_VLMEVAL_DIR = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), "VLMEvalKit")
+if _VLMEVAL_DIR not in sys.path:
+    sys.path.insert(0, _VLMEVAL_DIR)
 
 import pandas as pd
 import torch

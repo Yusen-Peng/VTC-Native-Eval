@@ -7,8 +7,57 @@ import torch.nn.functional as F
 
 from .base import BaseVTCCompressor
 from .drip_modules.BP import downsample
-from .drip_modules.BP_alternative import diff_downsample
 from .registry import register_compressor
+
+
+def sym_merge_downsample(
+    boundaries: torch.Tensor,
+    hidden: torch.Tensor,
+    null_group: torch.Tensor,
+) -> torch.Tensor:
+    """Exact discrete segment-mean forward pass with local count-weighted symmetric-merge STE.
+
+    Unlike BP_alternative.diff_downsample (which backpropagates through boundaries.cumsum(dim=1),
+    causing O(L^1.5) gradient explosion and inverted spatial credit assignment), this operator keeps
+    every boundary gradient strictly local to the two adjacent segments (k, k+1) it separates:
+    decreasing b[e_k] by eps softly blends y_k and y_{k+1} toward their exact combined mean.
+    Forward output matches discrete downsample() in fp32, in O(L * D) time and memory.
+    """
+    B, L = boundaries.shape
+    _, _, D = hidden.shape
+    if B != 1:
+        raise NotImplementedError("sym_merge_downsample currently supports batch size 1.")
+
+    b_hard = boundaries.detach() > 0.5
+    end_idx = torch.where(b_hard[0])[0]
+    S = int(end_idx.numel())
+    if S == 0:
+        return null_group.expand(1, B, D).to(device=hidden.device, dtype=hidden.dtype)
+
+    cum_hard = b_hard.long().cumsum(dim=1)
+    rsi = cum_hard - b_hard.long()  # [1, L] in [0, S - 1]
+
+    x_bld = hidden.transpose(0, 1).float()  # [1, L, D]
+    seg_sum = torch.zeros(B, S, D, device=hidden.device, dtype=torch.float32)
+    seg_sum.scatter_add_(1, rsi.unsqueeze(-1).expand(B, L, D), x_bld)
+    prev_end = F.pad(end_idx[:-1], (1, 0), value=-1)
+    seg_cnt = (end_idx - prev_end).to(torch.float32).view(1, S, 1).clamp_min(1.0)
+    y = seg_sum / seg_cnt  # [1, S, D]
+
+    if S > 1:
+        b_edge = boundaries[:, end_idx[:-1]]  # [1, S - 1]
+        db_edge = (b_edge - b_edge.detach()).float().unsqueeze(-1)  # 0 forward, 1 backward
+        n_left = seg_cnt[:, :-1, :]
+        n_right = seg_cnt[:, 1:, :]
+        n_tot = (n_left + n_right).clamp_min(1.0)
+        # Detach diff_y so dL/d(hidden) stays the exact segment-mean gradient.
+        diff_y = (y[:, 1:, :] - y[:, :-1, :]).detach()
+        delta = torch.zeros_like(y)
+        delta[:, :-1, :] = delta[:, :-1, :] + (-db_edge) * (n_right / n_tot) * diff_y
+        delta[:, 1:, :] = delta[:, 1:, :] + (-db_edge) * (-n_left / n_tot) * diff_y
+        y = y + delta
+
+    return y.transpose(0, 1).to(hidden.dtype)
 
 
 def _rotate_2d(
@@ -181,14 +230,17 @@ class TransformerBoundaryPredictor(nn.Module):
         attn_dtype: Optional[torch.dtype] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         boundary_logits = self.predict_logits(x_flat, h, w, attn_dtype=attn_dtype)
-        bernoulli = torch.distributions.relaxed_bernoulli.RelaxedBernoulli(
-            temperature=self.temp,
-            logits=boundary_logits,
-        )
-        soft_boundaries = bernoulli.rsample()
-        hard_boundaries = (soft_boundaries > self.threshold).float()
-        hard_boundaries = hard_boundaries - soft_boundaries.detach() + soft_boundaries
-        return soft_boundaries, hard_boundaries
+        boundary_probs = torch.sigmoid(boundary_logits)
+        with torch.no_grad():
+            bernoulli = torch.distributions.relaxed_bernoulli.RelaxedBernoulli(
+                temperature=self.temp,
+                logits=boundary_logits,
+            )
+            hard_raw = (bernoulli.rsample() > self.threshold).float()
+        # Deterministic probability STE: stochastic exploration in forward, low-variance
+        # d(hard)/d(logit) = p*(1-p) in backward without 1/temp variance amplification.
+        hard_boundaries = hard_raw - boundary_probs.detach() + boundary_probs
+        return boundary_probs, hard_boundaries
 
     def inference(
         self,
@@ -351,7 +403,7 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
         self.last_kept_indices = indices.detach()
 
         if self.training:
-            compressed = diff_downsample(
+            compressed = sym_merge_downsample(
                 boundaries=hard_boundaries,
                 hidden=x_flat.transpose(0, 1),
                 null_group=self.null_token,

@@ -28,6 +28,13 @@ def build_model(model_args, data_args, tokenizer):
     config.vision_config.compression_ratio = model_args.compression_ratio
     config.vision_config.drip_temperature = model_args.drip_temperature
     config.vision_config.perceiver_queries = model_args.perceiver_queries
+    if model_args.vtc_method == "drip_transformer":
+        config.vision_config.drip_tf_dim = model_args.drip_tf_dim
+        config.vision_config.drip_tf_layers = model_args.drip_tf_layers
+        config.vision_config.drip_tf_heads = model_args.drip_tf_heads
+        config.vision_config.drip_tf_mlp_ratio = model_args.drip_tf_mlp_ratio
+        config.vision_config.drip_tf_inference_mode = model_args.drip_tf_inference_mode
+        config.vision_config.boundary_loss_weight = model_args.boundary_loss_weight
     print(f"🤟🏻🤟🏻🤟🏻 [NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)
     if config.vision_config.vtc_method == "drip":
         print(f"🐥🐥🐥 [NEO VTC] drip_temperature={config.vision_config.drip_temperature}", flush=True)
@@ -42,6 +49,18 @@ def build_model(model_args, data_args, tokenizer):
         # keep fp32 master weights: lr-sized updates vanish when rounded to bf16
         model.compressor.float()
         model.compressor.reset_parameters()
+
+    if config.vision_config.vtc_method == "drip_transformer":
+        # Keep fp32 master weights and re-apply controlled init after from_pretrained.
+        model.compressor.float()
+        model.compressor.reset_parameters()
+        print(
+            f"[NEO VTC] drip_transformer dim={config.vision_config.drip_tf_dim}, "
+            f"layers={config.vision_config.drip_tf_layers}, heads={config.vision_config.drip_tf_heads}, "
+            f"mlp_ratio={config.vision_config.drip_tf_mlp_ratio}, temp={config.vision_config.drip_temperature}, "
+            f"boundary_loss_weight={config.vision_config.boundary_loss_weight}",
+            flush=True,
+        )
 
     if config.vision_config.vtc_method == "drip":
         # verify actual DRIP temperature

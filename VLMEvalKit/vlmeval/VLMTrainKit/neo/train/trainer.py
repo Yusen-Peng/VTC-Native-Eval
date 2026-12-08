@@ -5,7 +5,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import sys
 from typing import Any, Optional, Union
-from transformers import Trainer
+from transformers import Trainer, TrainerCallback
 from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING_NAMES
 from transformers.trainer import _is_peft_model
 from transformers.utils import logging
@@ -18,7 +18,34 @@ sys.path.insert(0, PROJECT_ROOT)
 from VLMEvalKit.vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
 
 # VTC methods with learned compressor weights: trained alongside the LoRA, saved as <vtc_method>.bin
-TRAINABLE_VTC_METHODS = ("drip", "perceiver")
+TRAINABLE_VTC_METHODS = ("drip", "perceiver", "drip_transformer")
+
+
+class _CompressorGradNormCallback(TrainerCallback):
+    """Records compressor and LoRA gradient norms right before each optimizer step for diagnostics."""
+
+    def __init__(self, trainer):
+        self._trainer = trainer
+
+    def on_pre_optimizer_step(self, args, state, control, model=None, **kwargs):
+        if model is None:
+            return
+        unwrapped = self._trainer.accelerator.unwrap_model(model)
+        if getattr(unwrapped, "vtc_method", None) != "drip_transformer":
+            return
+        comp_ids = {id(p) for p in unwrapped.compressor.parameters()}
+        bp_sq = 0.0
+        lora_sq = 0.0
+        for p in unwrapped.parameters():
+            if not p.requires_grad or p.grad is None:
+                continue
+            gn2 = p.grad.detach().float().pow(2).sum().item()
+            if id(p) in comp_ids:
+                bp_sq += gn2
+            else:
+                lora_sq += gn2
+        self._trainer._last_bp_grad_norm = bp_sq ** 0.5
+        self._trainer._last_lora_grad_norm = lora_sq ** 0.5
 
 # DRIP_LR = 1e-4
 DRIP_LR = 1e-3
@@ -29,6 +56,14 @@ class LoRATrainer(Trainer):
         super().__init__(*args, **kwargs)
         self._boundary_loss_sum = 0.0
         self._boundary_loss_count = 0
+        self._lm_loss_sum = 0.0
+        self._lm_loss_count = 0
+        self._boundary_rate_sum = 0.0
+        self._boundary_rate_count = 0
+        self._last_bp_grad_norm = None
+        self._last_lora_grad_norm = None
+        if getattr(self.model, "vtc_method", None) == "drip_transformer":
+            self.add_callback(_CompressorGradNormCallback(self))
 
     def create_optimizer(self):
         opt_model = self.model_wrapped if is_sagemaker_mp_enabled() else self.model
@@ -143,39 +178,73 @@ class LoRATrainer(Trainer):
             num_items_in_batch=num_items_in_batch,
         )
 
-        # Log DRIP boundary regularization.
-        if self.model.training and getattr(self.model, "vtc_method", None) == "drip":
+        # Log DRIP / DRIP-Transformer boundary regularization and diagnostics.
+        vtc_method = getattr(self.model, "vtc_method", None)
+        if self.model.training and vtc_method in ("drip", "drip_transformer"):
             boundary_loss = self.model.vision_model.embeddings.last_boundary_loss
 
             if boundary_loss is not None:
                 self._boundary_loss_sum += boundary_loss.detach().float().item()
                 self._boundary_loss_count += 1
+            if vtc_method == "drip_transformer":
+                lm_loss = getattr(self.model, "last_lm_loss", None)
+                if lm_loss is not None:
+                    self._lm_loss_sum += lm_loss.float().item()
+                    self._lm_loss_count += 1
+                last_b = getattr(self.model.compressor, "last_boundaries", None)
+                if last_b is not None:
+                    self._boundary_rate_sum += last_b.float().mean().item()
+                    self._boundary_rate_count += 1
         return (loss, outputs) if return_outputs else loss
 
     def log(self, logs, start_time=None):
-        if "loss" in logs and self._boundary_loss_count > 0:
-            logs["boundary_loss"] = self._boundary_loss_sum / self._boundary_loss_count
-            self._boundary_loss_sum = 0.0
-            self._boundary_loss_count = 0
+        if "loss" in logs:
+            if self._boundary_loss_count > 0:
+                logs["boundary_loss"] = self._boundary_loss_sum / self._boundary_loss_count
+                self._boundary_loss_sum = 0.0
+                self._boundary_loss_count = 0
+            if self._lm_loss_count > 0:
+                logs["lm_loss"] = self._lm_loss_sum / self._lm_loss_count
+                self._lm_loss_sum = 0.0
+                self._lm_loss_count = 0
+            if self._boundary_rate_count > 0:
+                logs["boundary_rate"] = self._boundary_rate_sum / self._boundary_rate_count
+                self._boundary_rate_sum = 0.0
+                self._boundary_rate_count = 0
+            if self._last_bp_grad_norm is not None:
+                logs["bp_grad_norm"] = self._last_bp_grad_norm
+            if self._last_lora_grad_norm is not None:
+                logs["lora_grad_norm"] = self._last_lora_grad_norm
         super().log(logs, start_time=start_time)
 
     def create_optimizer(self):
         optimizer = super().create_optimizer()
         compressor_lr = self.args.compressor_learning_rate
-        if compressor_lr is None or getattr(self, "_compressor_group_added", False):
-            return optimizer
-
-        # move the compressor's parameters into their own groups (same settings, own lr);
-        # the scheduler is created afterwards, so it scales every group's lr alike
-        compressor_params = {id(p) for p in self.model.compressor.parameters()}
-        for group in list(optimizer.param_groups):
-            moved = [p for p in group["params"] if id(p) in compressor_params]
-            if moved:
-                group["params"] = [p for p in group["params"] if id(p) not in compressor_params]
-                optimizer.add_param_group(
-                    {**{k: v for k, v in group.items() if k != "params"}, "params": moved, "lr": compressor_lr}
+        if compressor_lr is not None and not getattr(self, "_compressor_group_added", False):
+            # move the compressor's parameters into their own groups (same settings, own lr);
+            # the scheduler is created afterwards, so it scales every group's lr alike
+            compressor_params = {id(p) for p in self.model.compressor.parameters()}
+            for group in list(optimizer.param_groups):
+                moved = [p for p in group["params"] if id(p) in compressor_params]
+                if moved:
+                    group["params"] = [p for p in group["params"] if id(p) not in compressor_params]
+                    optimizer.add_param_group(
+                        {**{k: v for k, v in group.items() if k != "params"}, "params": moved, "lr": compressor_lr}
+                    )
+            self._compressor_group_added = True
+        if getattr(self.model, "vtc_method", None) == "drip_transformer" and not getattr(self, "_logged_opt_groups", False):
+            comp_ids = {id(p) for p in self.model.compressor.parameters()}
+            for idx, group in enumerate(optimizer.param_groups):
+                if not group["params"]:
+                    continue
+                n_comp = sum(p.numel() for p in group["params"] if id(p) in comp_ids)
+                n_other = sum(p.numel() for p in group["params"] if id(p) not in comp_ids)
+                print(
+                    f"[Optimizer group {idx}] lr={group['lr']:.2e} wd={group.get('weight_decay', 0.0)} "
+                    f"compressor_params={n_comp:,} other_params={n_other:,}",
+                    flush=True,
                 )
-        self._compressor_group_added = True
+            self._logged_opt_groups = True
         return optimizer
 
     def _save_compressor(self, output_dir):
@@ -257,16 +326,43 @@ class LoRATrainer(Trainer):
             )
 
 
+    def _load_rng_state(self, checkpoint):
+        super()._load_rng_state(checkpoint)
+        if checkpoint is not None:
+            print(f"🔁 restored RNG state from {checkpoint}", flush=True)
+
     def _load_from_checkpoint(self, resume_from_checkpoint, model: NEOChatModel | None = None):
-        super()._load_from_checkpoint(resume_from_checkpoint, model=model)
         target_model: NEOChatModel = model if model is not None else self.model
         target_model = self.accelerator.unwrap_model(target_model)
+        peft_model = getattr(target_model, "language_model", None)
+        if _is_peft_model(peft_model):
+            # `_save` writes only the LoRA adapter (adapter_model.safetensors) + <vtc_method>.bin. The stock loader
+            # sees NEOChatModel (not a PeftModel) and looks for full model weights, so load the adapter directly.
+            import safetensors.torch
+            from peft import set_peft_model_state_dict
+
+            adapter_file = os.path.join(resume_from_checkpoint, "adapter_model.safetensors")
+            if not os.path.isfile(adapter_file):
+                raise FileNotFoundError(f"Missing LoRA adapter checkpoint: {adapter_file}")
+            sd = safetensors.torch.load_file(adapter_file, device="cpu")
+            result = set_peft_model_state_dict(peft_model, sd, adapter_name=peft_model.active_adapter)
+            missing = [k for k in result.missing_keys if "lora_" in k]
+            if missing or result.unexpected_keys:
+                raise RuntimeError(
+                    f"LoRA adapter resume mismatch: {len(missing)} missing LoRA tensors "
+                    f"(e.g. {missing[:2]}), {len(result.unexpected_keys)} unexpected "
+                    f"(e.g. {list(result.unexpected_keys)[:2]})"
+                )
+            print(f"🔁 Resumed LoRA adapter ({len(sd)} tensors) from {adapter_file}", flush=True)
+            del sd
+        else:
+            super()._load_from_checkpoint(resume_from_checkpoint, model=model)
         vtc_method = getattr(target_model, "vtc_method", None)
         if vtc_method in TRAINABLE_VTC_METHODS:
             weights_path = os.path.join(resume_from_checkpoint, f"{vtc_method}.bin")
             if not os.path.isfile(weights_path):
                 raise FileNotFoundError(f"Missing {vtc_method} checkpoint: {weights_path}")
-            # load_drip_weights / load_perceiver_weights
+            # load_drip_weights / load_perceiver_weights / load_drip_transformer_weights
             getattr(target_model.compressor, f"load_{vtc_method}_weights")(weights_path)
 
 

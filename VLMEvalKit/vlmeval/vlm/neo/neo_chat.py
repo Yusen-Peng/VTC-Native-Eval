@@ -119,6 +119,12 @@ class NEOChat(BaseModel):
                  vtc_method="none",
                  compression_ratio=1.0,
                  drip_path=None,
+                 drip_transformer_path=None,
+                 drip_tf_dim=512,
+                 drip_tf_layers=1,
+                 drip_tf_heads=8,
+                 drip_tf_mlp_ratio=4,
+                 drip_tf_inference_mode="topk",
                  perceiver_path=None,
                  perceiver_queries="pooled",
                  # LLM-stage VTC
@@ -223,6 +229,13 @@ class NEOChat(BaseModel):
             config.vision_config.compression_ratio = compression_ratio
             if vtc_method == "drip":
                 config.vision_config.drip_path = drip_path
+            elif vtc_method == "drip_transformer":
+                config.vision_config.drip_transformer_path = drip_transformer_path
+                config.vision_config.drip_tf_dim = drip_tf_dim
+                config.vision_config.drip_tf_layers = drip_tf_layers
+                config.vision_config.drip_tf_heads = drip_tf_heads
+                config.vision_config.drip_tf_mlp_ratio = drip_tf_mlp_ratio
+                config.vision_config.drip_tf_inference_mode = drip_tf_inference_mode
             config.vision_config.perceiver_queries = perceiver_queries
 
             print(f"[NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)
@@ -244,6 +257,11 @@ class NEOChat(BaseModel):
 
             if self.vtc_method == "drip":
                 self.model.compressor.load_drip_weights(config.vision_config.drip_path)
+            elif self.vtc_method == "drip_transformer":
+                # trained in fp32 (see VLMTrainKit build.py); forward casts compressed output back to bf16
+                self.model.compressor.float()
+                if drip_transformer_path is not None:
+                    self.model.compressor.load_drip_transformer_weights(drip_transformer_path)
             elif self.vtc_method == "perceiver":
                 # trained in fp32 (see VLMTrainKit build.py); forward casts its output back to bf16
                 self.model.compressor.float()

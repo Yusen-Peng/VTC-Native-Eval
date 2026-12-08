@@ -44,6 +44,9 @@ METHODS = {
     "cdpruner": ("CDPruner", [2, 4, 8]),
     "perceiver": ("Perceiver", [2, 4, 8]),  # untrained weights: FLOPs don't depend on them
     "drip": ("VLVLM", [2, 4, 8]),
+    "drip_transformer": ("DRIP-Transformer (1L d512, SDPA)", [2, 4, 8]),
+    "drip_transformer_explicit": ("DRIP-Transformer (1L d512, explicit)", [2, 4, 8]),
+    "drip_transformer_2l": ("DRIP-Transformer (2L d512, SDPA)", [4]),
     "perceiver_learned": ("Perceiver (learned queries)", [2, 4, 8]),
 }
 
@@ -161,6 +164,8 @@ def main():
     ap.add_argument("--image", default=None, help="real reference image instead of the synthetic one")
     ap.add_argument("--image-size", type=int, default=2048, help="side of the synthetic square image")
     ap.add_argument("--prompt", default="What is shown in this image? Answer with a single word or phrase.")
+    ap.add_argument("--methods", nargs="+", default=None, help="subset of METHODS keys to run (default: all)")
+    ap.add_argument("--skip-llm-methods", action="store_true", help="skip LLM-stage VTC methods")
     ap.add_argument("--out", default=osp.join("vlmeval", "results", "flops.csv"))
     args = ap.parse_args()
 
@@ -179,31 +184,54 @@ def main():
         pixel_values, grid_hw = reference_image(kw, args.image, args.image_size, vlm.device)
         embeddings = model.vision_model.embeddings
 
+        selected_methods = (
+            {m: METHODS[m] for m in args.methods} if args.methods is not None else METHODS
+        )
         configs = [("none", f"NEO-{scale}-SFT", 1)]
-        configs += [(m, label, r) for m, (label, ratios) in METHODS.items() for r in ratios]
+        configs += [(m, label, r) for m, (label, ratios) in selected_methods.items() for r in ratios]
         for vtc_method, label, ratio in configs:
             kwargs = {}
+            measure_use_sdpa = None
             if vtc_method.startswith("perceiver"):
                 kwargs = {"hidden_size": embeddings.llm_embed_dim,
                           "queries": "learned" if vtc_method == "perceiver_learned" else "pooled"}
                 vtc_method = "perceiver"
-            
+
             if vtc_method == "drip":
                 kwargs = {
                     "hidden_size": embeddings.llm_embed_dim,
                     "intermediate_size": embeddings.llm_embed_dim * 2,
                 }
+            elif vtc_method.startswith("drip_transformer"):
+                n_layers = 2 if vtc_method.endswith("_2l") else 1
+                measure_use_sdpa = not vtc_method.endswith("_explicit")
+                kwargs = {
+                    "hidden_size": embeddings.llm_embed_dim,
+                    "d_bp": 512,
+                    "n_layers": n_layers,
+                    "n_heads": 8,
+                    "mlp_ratio": 4,
+                    "use_sdpa": False,  # explicit matmul during FlopCounterMode so attention MACs are counted
+                }
+                vtc_method = "drip_transformer"
 
             embeddings.vtc_method = vtc_method
             embeddings.compression_ratio = 1.0 / ratio
-            embeddings.compressor = build_compressor(vtc_method, compression_ratio=1.0 / ratio, **kwargs).to(
-                device=vlm.device, dtype=model.dtype).eval()
+            comp = build_compressor(vtc_method, compression_ratio=1.0 / ratio, **kwargs).to(device=vlm.device)
+            if vtc_method == "drip_transformer":
+                comp.float()  # matches training/eval fp32 master weights
+            else:
+                comp.to(dtype=model.dtype)
+            embeddings.compressor = comp.eval()
             input_ids, num_visual = build_input_ids(model, tokenizer, args.prompt, grid_hw, vlm.device)
             with torch.no_grad():
                 input_embeds, indexes, vision = vision_prefill(model, pixel_values, grid_hw, input_ids)
                 visual_mask = input_ids[0] == model.img_context_token_id
                 llm, unsupported = count_llm(prefill_lm, input_embeds, indexes, visual_mask)
             total = vision + llm
+
+            if measure_use_sdpa is not None:
+                embeddings.compressor.boundary_predictor.use_sdpa = measure_use_sdpa
 
             # Vision encoder + compression latency
             text_embeds = None
@@ -234,66 +262,67 @@ def main():
 
 
         # LLM-stage compression: restore uncompressed vision tokens
-        embeddings.vtc_method = "none"
-        embeddings.compression_ratio = 1.0
-        embeddings.compressor = build_compressor("none", compression_ratio=1.0).to(device=vlm.device, dtype=model.dtype)
-        input_ids, num_visual = build_input_ids(model, tokenizer, args.prompt, grid_hw, vlm.device)
-        with torch.no_grad():
-            input_embeds, indexes, vision = vision_prefill(model, pixel_values, grid_hw, input_ids)
-        visual_mask = input_ids[0] == model.img_context_token_id
-        for method, (label, ratios) in LLM_METHODS.items():
-            method_name, layer = method.rsplit("-", 1)
-            layer = int(layer)
+        if not args.skip_llm_methods:
+            embeddings.vtc_method = "none"
+            embeddings.compression_ratio = 1.0
+            embeddings.compressor = build_compressor("none", compression_ratio=1.0).to(device=vlm.device, dtype=model.dtype)
+            input_ids, num_visual = build_input_ids(model, tokenizer, args.prompt, grid_hw, vlm.device)
+            with torch.no_grad():
+                input_embeds, indexes, vision = vision_prefill(model, pixel_values, grid_hw, input_ids)
+            visual_mask = input_ids[0] == model.img_context_token_id
+            for method, (label, ratios) in LLM_METHODS.items():
+                method_name, layer = method.rsplit("-", 1)
+                layer = int(layer)
 
-            for ratio in ratios:
-                if method_name == "pdrop":
-                    model.language_model.model.llm_compressor = PyramidDrop(
-                        compression_ratio=1.0 / ratio,
-                        compression_layer=layer,
-                    ).to(device=vlm.device, dtype=model.dtype)
+                for ratio in ratios:
+                    if method_name == "pdrop":
+                        model.language_model.model.llm_compressor = PyramidDrop(
+                            compression_ratio=1.0 / ratio,
+                            compression_layer=layer,
+                        ).to(device=vlm.device, dtype=model.dtype)
 
-                elif method_name == "fastv":
-                    model.language_model.model.llm_compressor = FastV(
-                        compression_ratio=1.0 / ratio,
-                        compression_layer=layer,
-                    ).to(device=vlm.device, dtype=model.dtype)
-                else:
-                    raise ValueError(f"Unknown LLM compressor: {method_name}")
-                with torch.no_grad():
-                    llm, unsupported = count_llm(prefill_lm, input_embeds, indexes, visual_mask)
-                total = vision + llm
+                    elif method_name == "fastv":
+                        model.language_model.model.llm_compressor = FastV(
+                            compression_ratio=1.0 / ratio,
+                            compression_layer=layer,
+                        ).to(device=vlm.device, dtype=model.dtype)
+                    else:
+                        raise ValueError(f"Unknown LLM compressor: {method_name}")
+                    with torch.no_grad():
+                        llm, unsupported = count_llm(prefill_lm, input_embeds, indexes, visual_mask)
+                    total = vision + llm
 
-                vision_latency = measure_latency(
-                    lambda: model.extract_feature_with_positions(
-                        pixel_values,
-                        grid_hw=grid_hw,
+                    vision_latency = measure_latency(
+                        lambda: model.extract_feature_with_positions(
+                            pixel_values,
+                            grid_hw=grid_hw,
+                        )
                     )
-                )
-                llm_latency = measure_latency(lambda: prefill_lm(input_embeds, indexes, visual_mask))
-                total_latency = vision_latency + llm_latency
+                    llm_latency = measure_latency(lambda: prefill_lm(input_embeds, indexes, visual_mask))
+                    total_latency = vision_latency + llm_latency
 
-                rows.append({
-                    "Model": label,
-                    "scale": scale,
-                    "compression": float(ratio),
-                    "visual_tokens": num_visual,
-                    "seq_len": input_ids.shape[1],
-                    "TFLOPs": total / 1e12,
-                    "vision_TFLOPs": vision / 1e12,
-                    "llm_TFLOPs": llm / 1e12,
-                    "vision_latency_ms": vision_latency,
-                    "llm_latency_ms": llm_latency,
-                    "total_latency_ms": total_latency,
-                })
-                print(
-                    f"{key} {method} {ratio}x: "
-                    f"{num_visual} visual / {input_ids.shape[1]} total tokens, "
-                    f"{total / 1e12:.3f} TFLOPs "
-                    f"(vision {vision / 1e12:.4f}, LLM {llm / 1e12:.3f}) | "
-                    f"latency {total_latency:.3f} "
-                    f"(vision {vision_latency:.3f}, LLM {llm_latency:.3f}) ms",
-                    flush=True,
-                )
+                    rows.append({
+                        "Model": label,
+                        "scale": scale,
+                        "compression": float(ratio),
+                        "visual_tokens": num_visual,
+                        "seq_len": input_ids.shape[1],
+                        "TFLOPs": total / 1e12,
+                        "vision_TFLOPs": vision / 1e12,
+                        "llm_TFLOPs": llm / 1e12,
+                        "vision_latency_ms": vision_latency,
+                        "llm_latency_ms": llm_latency,
+                        "total_latency_ms": total_latency,
+                    })
+                    print(
+                        f"{key} {method} {ratio}x: "
+                        f"{num_visual} visual / {input_ids.shape[1]} total tokens, "
+                        f"{total / 1e12:.3f} TFLOPs "
+                        f"(vision {vision / 1e12:.4f}, LLM {llm / 1e12:.3f}) | "
+                        f"latency {total_latency:.3f} "
+                        f"(vision {vision_latency:.3f}, LLM {llm_latency:.3f}) ms",
+                        flush=True,
+                    )
 
         model.language_model.model.llm_compressor = None
 

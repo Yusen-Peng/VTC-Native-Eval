@@ -2381,6 +2381,30 @@ neo_series.update({
     for r in (2, 4, 8)
 })
 
+# DRIP-Transformer + LoRA, trained by VLMTrainKit/SFT_drip_tf.sh (RATIO=2|4|8, topk | two_tailed inference)
+DRIPTF_CKPTS = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output"
+neo_series.update({
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-{r}x-{mode_tag}": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="drip_transformer",
+        compression_ratio=1 / r,
+        drip_transformer_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x/drip_transformer.bin",
+        drip_tf_dim=512,
+        drip_tf_layers=1,
+        drip_tf_heads=8,
+        drip_tf_mlp_ratio=4,
+        drip_tf_inference_mode=mode,
+    )
+    for r in (2, 4, 8)
+    for mode_tag, mode in (("topk", "topk"), ("twotailed", "two_tailed"))
+})
+
 supported_VLM = {}
 model_groups = [neo_series]
 

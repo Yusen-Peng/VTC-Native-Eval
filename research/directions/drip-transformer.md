@@ -8,11 +8,13 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 0.62
+spent_gpu_hours: 0.81
 max_jobs_in_flight: 6
 jobs:
-- 8945706
-- 8945707
+- 8946234
+- 8946235
+- 8946236
+- 8946237
 jobs_archived:
 - 8945058
 - 8945059
@@ -20,8 +22,10 @@ jobs_archived:
 - 8945061
 - 8945273
 - 8945705
-last_wake: 2026-12-08 13:02
-next_id: 3
+- 8945706
+- 8945707
+last_wake: 2026-12-08 13:26
+next_id: 4
 backend: null
 model: null
 effort: null
@@ -141,3 +145,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-08 12:25  e001 8945058 FAILED (vlmeval import disabled autograd); fixed in ee75a4c, resubmitted e001_probe as 8945273 (.sha/ee75a4c); smoke 8945059 running (flagged BP grad explosion & boundary_rate drift)
 2026-12-08 12:56  e001 failed (8945059/60/61 bit-identical resume 0.0 diff & 88.05 s/step PASS, but cumsum diff_downsample caused grad_norm 424-7430 / LoRA starvation 0.000155 / rate runaway 0.249->0.572; 8945273 NEO grad PASS then flops.py sys.path fail); e002 submitted 8945705,8945706,8945707 @ 4fbb11d (sym_merge_downsample + probs STE + flops.py sys.path fix, Tier-1 PASS)
 2026-12-08 13:02  e002 8945705 (e002_probe) done PASS (real NEO BP grad 3.18; 2048^2 4x 2.740 TFLOPs [+0.000 vs MLP-DRIP] & 122.40 ms [+2.34 ms]); waiting on smoke jobs 8945706,8945707 (step 5/10 healthy: grad_norm 1.0-1.6, lora_grad 0.67-0.96, rate 0.240-0.249)
+2026-12-08 13:26  e002 done PASS (8945706/707: 87.49 s/step, grad_norm 0.66-1.90, lora_grad mean 0.62, rate 0.211-0.300, RNG resume & root weights PASS, 0.39 GPU-h total); e003 submitted 8946234,8946235,8946236,8946237 @ 4fbb11d (4x full 488-step training on nextgen, 4 x 4h chain, est ~12.5 GPU-h)

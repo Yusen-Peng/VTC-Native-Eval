@@ -61,7 +61,8 @@ module load miniconda3/24.1.2-py310
 conda activate neo
 cd VLMEvalKit
 export LMUData=/fs/scratch/PAS2836/yusenpeng_dataset/VLMEvalKit_data
-python ../scripts/flops.py
+python ../scripts/flops.py --models NEO-2B-SFT # for 2B
+python ../scripts/flops.py --models NEO-9B-SFT # for 9B
 ```
 
 ## Continued SFT

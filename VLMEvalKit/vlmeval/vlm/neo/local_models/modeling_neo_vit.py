@@ -159,7 +159,7 @@ class NEOVisionEmbeddings(nn.Module):
         self.compression_ratio = getattr(config, "compression_ratio", 1.0)
 
         compressor_kwargs = {}
-        if self.vtc_method == "drip":
+        if self.vtc_method in ["drip", "drip_prune"]:
             # NOTE: we can tune some hyperparameters (e.g., temperature) for DRIP
             compressor_kwargs = {
                 "hidden_size": self.llm_embed_dim,
@@ -231,7 +231,7 @@ class NEOVisionEmbeddings(nn.Module):
             else:
                 patches_per_img, kept_idx = self.compressor.forward_with_indices(patches_per_img)
 
-            if self.training and self.vtc_method == "drip":
+            if self.training and self.vtc_method in ["drip", "drip_prune"]:
                 boundary_losses.append(self.compressor.last_boundary_loss)
 
             patches_per_img = patches_per_img.reshape(-1, patches_per_img.shape[-1])

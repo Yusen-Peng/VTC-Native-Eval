@@ -54,10 +54,15 @@ LLM_METHODS = {
     # "fastv-2": ("FastV-2", [2, 4, 8]),
     # "fastv-16": ("FastV-16", [2, 4, 8]),
     # "fastv-24": ("FastV-24", [2]),
-    "llm_fixed-2": ("LLM Fixed-2", [2, 4, 8]),
+    # "llm_fixed-2": ("LLM Fixed-2", [2, 4, 8]),
+    # "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
+    # "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
+    # "llm_drip-13": ("LLM DRIP-13", [2, 4, 8]),
+
     "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
-    "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
-    "llm_drip-13": ("LLM DRIP-13", [2, 4, 8]),
+    # "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
+    "llm_drip-7": ("LLM DRIP-7", [2, 4, 8]),
+
 }
 
 IMG_START_TOKEN, IMG_END_TOKEN, IMG_CONTEXT_TOKEN = "<img>", "</img>", "<IMG_CONTEXT>"

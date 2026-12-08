@@ -363,7 +363,7 @@ class NEOChatModel(PreTrainedModel):
             visual_mask=visual_mask,
         )
 
-        if self.training and self.vtc_method == "drip" and labels is not None:
+        if self.training and self.vtc_method in ["drip", "drip_prune"] and labels is not None:
             boundary_loss = self.vision_model.embeddings.last_boundary_loss
             if boundary_loss is not None:
                 llm_outputs.loss = llm_outputs.loss + self.boundary_loss_weight * boundary_loss

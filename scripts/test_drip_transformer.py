@@ -119,6 +119,7 @@ def test_sdpa_vs_explicit_consistency(device: torch.device):
 
 def test_lm_loss_only_gradients(device: torch.device):
     print("[4/6] Testing strictly non-zero gradients from LM loss ALONE (boundary_loss_weight=0)...")
+    torch.set_grad_enabled(True)
     torch.manual_seed(7)
     comp = build_compressor(
         "drip_transformer",
@@ -257,6 +258,8 @@ def test_real_neo_2b_lm_gradient(device: torch.device, model_path: str):
     from vlmeval.vlm.neo.local_models.configuration_neo_chat import NEOChatConfig
     from vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
     from vlmeval.VLMTrainKit.neo.data.constants import ALL_SPECIAL_TOKEN_LIST, IMG_CONTEXT_TOKEN, IMG_START_TOKEN
+    # vlmeval/vlm/__init__.py globally calls torch.set_grad_enabled(False) at import time.
+    torch.set_grad_enabled(True)
 
     tokenizer = AutoTokenizer.from_pretrained(model_path, add_eos_token=False, trust_remote_code=True, use_fast=False)
     tokenizer.add_tokens(ALL_SPECIAL_TOKEN_LIST, special_tokens=True)
@@ -333,6 +336,8 @@ def main():
     args = ap.parse_args()
 
     assert torch.cuda.is_available(), "CUDA required"
+    # vlmeval/vlm/__init__.py globally calls torch.set_grad_enabled(False) at import time.
+    torch.set_grad_enabled(True)
     device = torch.device("cuda")
     print(f"Device: {torch.cuda.get_device_name(0)}, torch {torch.__version__}")
 

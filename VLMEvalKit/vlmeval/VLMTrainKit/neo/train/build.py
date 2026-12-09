@@ -34,6 +34,10 @@ def build_model(model_args, data_args, tokenizer):
         config.vision_config.drip_tf_heads = model_args.drip_tf_heads
         config.vision_config.drip_tf_mlp_ratio = model_args.drip_tf_mlp_ratio
         config.vision_config.drip_tf_inference_mode = model_args.drip_tf_inference_mode
+        config.vision_config.drip_tf_struct_prior = model_args.drip_tf_struct_prior
+        config.vision_config.drip_tf_pool_mode = model_args.drip_tf_pool_mode
+        config.vision_config.drip_tf_train_selection = model_args.drip_tf_train_selection
+        config.vision_config.drip_tf_struct_scale_init = model_args.drip_tf_struct_scale_init
         config.vision_config.boundary_loss_weight = model_args.boundary_loss_weight
     print(f"🤟🏻🤟🏻🤟🏻 [NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)
     if config.vision_config.vtc_method == "drip":
@@ -58,6 +62,10 @@ def build_model(model_args, data_args, tokenizer):
             f"[NEO VTC] drip_transformer dim={config.vision_config.drip_tf_dim}, "
             f"layers={config.vision_config.drip_tf_layers}, heads={config.vision_config.drip_tf_heads}, "
             f"mlp_ratio={config.vision_config.drip_tf_mlp_ratio}, temp={config.vision_config.drip_temperature}, "
+            f"struct_prior={config.vision_config.drip_tf_struct_prior}, "
+            f"pool_mode={config.vision_config.drip_tf_pool_mode}, "
+            f"train_selection={config.vision_config.drip_tf_train_selection}, "
+            f"struct_scale_init={config.vision_config.drip_tf_struct_scale_init}, "
             f"boundary_loss_weight={config.vision_config.boundary_loss_weight}",
             flush=True,
         )

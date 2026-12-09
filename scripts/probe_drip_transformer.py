@@ -489,11 +489,14 @@ def load_tsv_samples(tsv_path: str, max_images: int) -> List[Dict]:
             raw = base64.b64decode(b64)
             img = Image.open(io.BytesIO(raw)).convert("RGB")
             sid = row.get("ucsf_document_id") or row.get("docId") or row.get("index") or f"idx_{len(samples)}"
+            options = {k: row.get(k, "") for k in ("A", "B", "C", "D") if row.get(k, "") not in ("", "nan", "NaN", None)}
             samples.append(
                 {
                     "id": str(sid),
                     "image": img,
                     "question": row.get("question", ""),
+                    "hint": row.get("hint", ""),
+                    "options": options,
                     "answer": row.get("answer", ""),
                 }
             )
@@ -606,6 +609,21 @@ def run_unit_test():
     print("[PASS] probe_drip_transformer unit test passed.")
 
 
+def _format_vqa_prompt(question: str, hint: str = "", options: Dict = None) -> str:
+    if options:
+        parts = ["<image>"]
+        if hint and str(hint).strip() and str(hint).strip().lower() != "nan":
+            parts.append(f"Hint: {str(hint).strip()}")
+        parts.append(f"Question: {question}")
+        parts.append("Options:")
+        for k in ("A", "B", "C", "D"):
+            if k in options and str(options[k]).strip() and str(options[k]).strip().lower() != "nan":
+                parts.append(f"{k}. {str(options[k]).strip()}")
+        parts.append("Please select the correct answer from the options above.")
+        return "\n".join(parts)
+    return "<image>\n" + question + "\nAnswer the question using a single word or phrase."
+
+
 def _run_llm_answer_loss(
     base_model,
     tokenizer,
@@ -615,6 +633,8 @@ def _run_llm_answer_loss(
     question: str,
     answer: str,
     device: torch.device,
+    hint: str = "",
+    options: Dict = None,
 ) -> torch.Tensor:
     """Run exact NEOChatModel.language_model forward on pre-computed compressed visual tokens and return answer CE loss."""
     from vlmeval.vlm.neo.local_models.conversation import get_conv_template
@@ -632,7 +652,7 @@ def _run_llm_answer_loss(
     S = int(vit_embeds.shape[0])
     assert S == int(kept_idx.numel()), f"vit_embeds {S} != kept_idx {kept_idx.numel()}"
 
-    q_full = "<image>\n" + question + "\nAnswer the question using a single word or phrase."
+    q_full = _format_vqa_prompt(question, hint=hint, options=options)
     template = get_conv_template(base_model.template)
     template.system_message = ""
     template.append_message(template.roles[0], q_full)
@@ -935,6 +955,131 @@ def run_branch_b_diagnostics(
     }
 
 
+def run_v2_nll_sweep(
+    base_model,
+    tokenizer,
+    cached_by_dataset: Dict[str, List[Dict]],
+    ratio: float,
+    n_nll: int,
+    device: torch.device,
+    include_ckpt_v2: bool = False,
+) -> Dict:
+    """Zero-shot 4x answer NLL sweep on DocVQA + MMBench comparing ToMe, MLP-DRIP, and v2 structural+wpool scales."""
+    from vlmeval.vlm.neo.local_models.compressors import build_compressor
+    from vlmeval.vlm.neo.local_models.compressors.drip_modules.BP import downsample
+
+    base_model.language_model.eval()
+    tome_comp = build_compressor("tome", compression_ratio=ratio).to(device=device, dtype=torch.bfloat16).eval()
+    null_tok = torch.zeros(1, 1, 2048, device=device, dtype=torch.bfloat16)
+
+    def _zscore_np(arr: np.ndarray, clip: float = 5.0) -> np.ndarray:
+        a = arr.ravel().astype(np.float32)
+        s = float(a.std())
+        z = (a - float(a.mean())) / (s if s > 1e-5 else 1.0)
+        return np.clip(z, -clip, clip)
+
+    def _zscore_t(arr: np.ndarray, scale: float = 1.0, clip: float = 5.0) -> torch.Tensor:
+        z = _zscore_np(arr, clip=clip) * float(scale)
+        return torch.from_numpy(z).view(1, -1).to(device)
+
+    out_all = {}
+    with torch.no_grad():
+        for ds_name, items in cached_by_dataset.items():
+            subset = items[:n_nll]
+            if not subset:
+                continue
+            print(f"[v2-nll-sweep] {ds_name} (n={len(subset)}, ratio={ratio})...", flush=True)
+            nll_scores = {}
+            rng_nll = np.random.default_rng(123)
+
+            for item in subset:
+                x_4d = item["x_4d"].to(device=device, dtype=torch.bfloat16)
+                h, w = int(x_4d.shape[1]), int(x_4d.shape[2])
+                L = h * w
+                x_lbd = x_4d.reshape(1, L, 2048).transpose(0, 1)
+
+                rand_scores = rng_nll.random(L)
+                z_nbr_l2 = _zscore_np(item["struct"]["nbr_l2_2d"])
+                z_x_norm = _zscore_np(item["struct"]["x_norm"])
+                hybrid_scores = 0.5 * z_nbr_l2 + 0.5 * z_x_norm
+
+                hard_nbr = select_hard_boundaries(item["struct"]["nbr_l2_2d"].ravel(), ratio, "topk")
+                hard_xnorm = select_hard_boundaries(item["struct"]["x_norm"].ravel(), ratio, "topk")
+                hard_locvar = select_hard_boundaries(item["struct"]["local_var_2d"].ravel(), ratio, "topk")
+                hard_hybrid = select_hard_boundaries(hybrid_scores, ratio, "topk")
+                hard_oracle = select_hard_boundaries(item["grad_2d"].ravel(), ratio, "topk")
+
+                specs = [
+                    ("uncompressed_1x", "uncompressed", None, None),
+                    ("tome_4x", "tome", None, None),
+                    ("random_4x", "drip", select_hard_boundaries(rand_scores, ratio, "topk"), None),
+                    ("mlp_drip_2t", "drip", select_hard_boundaries(item["p_mlp"].ravel(), ratio, "two_tailed"), None),
+                    ("nbr_l2_2d_mean", "drip", hard_nbr, None),
+                    ("nbr_l2_2d_wpool_s0.5", "drip", hard_nbr, _zscore_t(item["struct"]["nbr_l2_2d"], 0.5)),
+                    ("nbr_l2_2d_wpool_s1.0", "drip", hard_nbr, _zscore_t(item["struct"]["nbr_l2_2d"], 1.0)),
+                    ("nbr_l2_2d_wpool_s1.5", "drip", hard_nbr, _zscore_t(item["struct"]["nbr_l2_2d"], 1.5)),
+                    ("nbr_l2_2d_wpool_s2.0", "drip", hard_nbr, _zscore_t(item["struct"]["nbr_l2_2d"], 2.0)),
+                    ("nbr_l2_2d_wpool_s3.0", "drip", hard_nbr, _zscore_t(item["struct"]["nbr_l2_2d"], 3.0)),
+                    ("x_norm_wpool_s1.5", "drip", hard_xnorm, _zscore_t(item["struct"]["x_norm"], 1.5)),
+                    ("local_var_2d_wpool_s1.5", "drip", hard_locvar, _zscore_t(item["struct"]["local_var_2d"], 1.5)),
+                    ("hybrid_wpool_s1.5", "drip", hard_hybrid, torch.from_numpy((hybrid_scores * 1.5).astype(np.float32)).view(1, L).to(device)),
+                    ("oracle_grad_wpool_s1.5", "drip", hard_oracle, _zscore_t(item["grad_2d"], 1.5)),
+                ]
+                if include_ckpt_v2 and "z_tf" in item:
+                    z_tf_1d = item["z_tf"].ravel().astype(np.float32)
+                    hard_ckpt = select_hard_boundaries(z_tf_1d, ratio, "topk")
+                    specs.append(
+                        ("driptf_v2_ckpt_wpool", "drip", hard_ckpt, torch.from_numpy(z_tf_1d).view(1, L).to(device))
+                    )
+
+                for m_name, kind, hard_np, pool_scores in specs:
+                    if m_name not in nll_scores:
+                        nll_scores[m_name] = []
+                    if kind == "uncompressed":
+                        y = x_lbd.squeeze(1)
+                        kept = torch.arange(L, device=device, dtype=torch.long)
+                    elif kind == "tome":
+                        y_tome, kept = tome_comp.forward_with_indices(x_4d)
+                        y = y_tome.squeeze(0)
+                    else:
+                        hard_t = torch.from_numpy(hard_np).view(1, L).to(device)
+                        kept = torch.where(hard_t[0] > 0.5)[0]
+                        if pool_scores is None:
+                            y = downsample(hard_t, x_lbd, null_tok).squeeze(1)
+                        else:
+                            y = weighted_segment_pool(hard_t, pool_scores, x_lbd).squeeze(1)
+
+                    loss = _run_llm_answer_loss(
+                        base_model,
+                        tokenizer,
+                        y,
+                        kept,
+                        w,
+                        item["question"],
+                        item["answer"],
+                        device,
+                        hint=item.get("hint", ""),
+                        options=item.get("options"),
+                    )
+                    nll_scores[m_name].append(float(loss.item()))
+
+            ds_out = {}
+            for m_name, vals in nll_scores.items():
+                ds_out[m_name] = {
+                    "mean_nll": float(np.mean(vals)),
+                    "median_nll": float(np.median(vals)),
+                    "n_images": len(vals),
+                }
+                print(
+                    f"[v2-nll {ds_name:14s}] {m_name:24s} | mean_nll={ds_out[m_name]['mean_nll']:.4f} "
+                    f"| median={ds_out[m_name]['median_nll']:.4f}",
+                    flush=True,
+                )
+            out_all[ds_name] = ds_out
+
+    return out_all
+
+
 def run_full_probe(args):
     t0 = time.time()
     from PIL import Image
@@ -972,8 +1117,7 @@ def run_full_probe(args):
     vision_emb = base_model.vision_model.embeddings
 
     # Instantiate both trained compressors in eval mode
-    driptf = build_compressor(
-        "drip_transformer",
+    driptf_kwargs = dict(
         compression_ratio=args.ratio,
         hidden_size=2048,
         d_bp=args.drip_tf_dim,
@@ -982,9 +1126,22 @@ def run_full_probe(args):
         mlp_ratio=args.drip_tf_mlp_ratio,
         temperature=0.5,
         inference_mode="topk",
-    ).float().to(device).eval()
-    driptf_weights = os.path.join(args.driptf_ckpt, "drip_transformer.bin")
-    driptf.load_drip_transformer_weights(driptf_weights)
+    )
+    if args.driptf_v2:
+        driptf_kwargs.update(
+            struct_prior="nbr_l2_2d",
+            pool_mode="weighted",
+            train_selection="topk",
+            struct_scale_init=args.driptf_struct_scale_init,
+        )
+    driptf = build_compressor("drip_transformer", **driptf_kwargs).float().to(device).eval()
+    if args.driptf_ckpt and os.path.exists(os.path.join(args.driptf_ckpt, "drip_transformer.bin")):
+        driptf_weights = os.path.join(args.driptf_ckpt, "drip_transformer.bin")
+        driptf.load_drip_transformer_weights(driptf_weights)
+    elif args.driptf_v2:
+        print("[probe] No v2 checkpoint file provided; probing step-0 initialized DRIP-Transformer v2.", flush=True)
+    else:
+        raise FileNotFoundError(f"Missing drip_transformer.bin in {args.driptf_ckpt}")
 
     mlp_drip = build_compressor(
         "drip",
@@ -1016,7 +1173,8 @@ def run_full_probe(args):
     vis_samples = []
     first_docvqa_sample = None
     cached_docvqa = []
-    max_cache = max(args.n_grad, args.n_nll) if args.branch_b_diag else 0
+    cached_by_dataset = {"DocVQA_VAL": [], "MMBench_DEV_EN": []}
+    max_cache = max(args.n_grad, args.n_nll) if (args.branch_b_diag or args.v2_nll_sweep) else 0
     struct_keys = ("x_norm", "adj_cos_1d", "adj_l2_1d", "nbr_cos_2d", "nbr_l2_2d", "local_var_2d")
 
     with torch.no_grad():
@@ -1116,19 +1274,23 @@ def run_full_probe(args):
                         }
                     )
 
-                if ds_name == "DocVQA_VAL" and len(cached_docvqa) < max_cache:
-                    cached_docvqa.append(
-                        {
-                            "id": item["id"],
-                            "x_4d": x.detach().cpu(),
-                            "grad_2d": grad_2d,
-                            "p_tf": p_tf,
-                            "p_mlp": p_mlp,
-                            "struct": struct,
-                            "question": item["question"],
-                            "answer": _parse_first_answer(item["answer"]),
-                        }
-                    )
+                if len(cached_by_dataset[ds_name]) < max_cache:
+                    entry = {
+                        "id": item["id"],
+                        "x_4d": x.detach().cpu(),
+                        "grad_2d": grad_2d,
+                        "p_tf": p_tf,
+                        "z_tf": z_tf_np,
+                        "p_mlp": p_mlp,
+                        "struct": struct,
+                        "question": item["question"],
+                        "hint": item.get("hint", ""),
+                        "options": item.get("options"),
+                        "answer": _parse_first_answer(item["answer"]),
+                    }
+                    cached_by_dataset[ds_name].append(entry)
+                    if ds_name == "DocVQA_VAL":
+                        cached_docvqa.append(entry)
 
             ds_entry = {
                 "drip_transformer": aggregate_records(recs_tf),
@@ -1138,6 +1300,12 @@ def run_full_probe(args):
                 "jaccard_driptf_vs_mlp_twotailed": float(np.mean(jaccards_tf_vs_mlp_2t)),
                 "jaccard_driptf_topk_vs_twotailed": float(np.mean(jaccards_tf_topk_vs_2t)),
             }
+            if getattr(driptf.boundary_predictor, "struct_scale", None) is not None:
+                ds_entry["driptf_v2_meta"] = {
+                    "struct_scale": float(driptf.boundary_predictor.struct_scale.detach().float().item()),
+                    "last_delta_z_std": float(driptf.boundary_predictor.last_delta_z_std or 0.0),
+                    "last_logits_std": float(driptf.boundary_predictor.last_logits_std or 0.0),
+                }
             summary[ds_name] = ds_entry
             print(f"[probe] {ds_name} done in {time.time() - t0:.1f}s", flush=True)
 
@@ -1145,20 +1313,32 @@ def run_full_probe(args):
     torch.cuda.empty_cache()
 
     branch_b_diag = {}
-    if args.branch_b_diag and cached_docvqa:
+    v2_nll_sweep = {}
+    if (args.branch_b_diag and cached_docvqa) or args.v2_nll_sweep:
         tokenizer = AutoTokenizer.from_pretrained(args.model_path, use_fast=False)
-        branch_b_diag = run_branch_b_diagnostics(
-            base_model=base_model,
-            tokenizer=tokenizer,
-            cached_docvqa=cached_docvqa,
-            ratio=args.ratio,
-            n_grad=args.n_grad,
-            n_nll=args.n_nll,
-            device=device,
-        )
+        if args.branch_b_diag and cached_docvqa:
+            branch_b_diag = run_branch_b_diagnostics(
+                base_model=base_model,
+                tokenizer=tokenizer,
+                cached_docvqa=cached_docvqa,
+                ratio=args.ratio,
+                n_grad=args.n_grad,
+                n_nll=args.n_nll,
+                device=device,
+            )
+        if args.v2_nll_sweep:
+            v2_nll_sweep = run_v2_nll_sweep(
+                base_model=base_model,
+                tokenizer=tokenizer,
+                cached_by_dataset=cached_by_dataset,
+                ratio=args.ratio,
+                n_nll=args.n_nll,
+                device=device,
+                include_ckpt_v2=args.driptf_v2,
+            )
 
     # Free base model before optional eval smoke
-    del base_model, vision_emb, cached_docvqa
+    del base_model, vision_emb, cached_docvqa, cached_by_dataset
     torch.cuda.empty_cache()
 
     if args.out_png and vis_samples:
@@ -1168,10 +1348,12 @@ def run_full_probe(args):
     result = {
         "ratio": args.ratio,
         "driptf_ckpt": args.driptf_ckpt,
+        "driptf_v2": bool(args.driptf_v2),
         "mlp_ckpt": args.mlp_ckpt,
         "elapsed_sec": round(time.time() - t0, 2),
         "summary": summary,
         "branch_b_diag": branch_b_diag,
+        "v2_nll_sweep": v2_nll_sweep,
         "eval_smoke": {},
     }
     if args.out_json:
@@ -1269,6 +1451,9 @@ def main():
     ap.add_argument("--out-png", default="")
     ap.add_argument("--eval-smoke", action="store_true")
     ap.add_argument("--branch-b-diag", action="store_true")
+    ap.add_argument("--v2-nll-sweep", action="store_true")
+    ap.add_argument("--driptf-v2", action="store_true")
+    ap.add_argument("--driptf-struct-scale-init", type=float, default=1.5)
     ap.add_argument("--n-grad", type=int, default=8)
     ap.add_argument("--n-nll", type=int, default=16)
     args = ap.parse_args()

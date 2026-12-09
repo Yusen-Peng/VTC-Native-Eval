@@ -60,6 +60,105 @@ def sym_merge_downsample(
     return y.transpose(0, 1).to(hidden.dtype)
 
 
+def weighted_segment_pool(
+    hard_boundaries: torch.Tensor,
+    scores: torch.Tensor,
+    hidden: torch.Tensor,
+    null_group: torch.Tensor,
+) -> torch.Tensor:
+    """Differentiable intra-segment softmax pooling: y_k = sum_{j in seg_k} softmax(scores_j) * hidden_j.
+
+    Forward reduces dilution of high-detail tokens by trailing uniform background tokens inside
+    each 1D segment; backward delivers exact, smooth (non-STE) LM-loss gradients to every token
+    inside every multi-token segment in O(L * D) time and memory.
+    """
+    B, L = hard_boundaries.shape
+    _, _, D = hidden.shape
+    if B != 1:
+        raise NotImplementedError("weighted_segment_pool currently supports batch size 1.")
+
+    b_hard = hard_boundaries.detach() > 0.5
+    end_idx = torch.where(b_hard[0])[0]
+    S = int(end_idx.numel())
+    if S == 0:
+        return null_group.expand(1, B, D).to(device=hidden.device, dtype=hidden.dtype)
+
+    rsi = b_hard.long().cumsum(dim=1) - b_hard.long()  # [1, L] in [0, S - 1]
+    s_fp32 = scores.float()  # [1, L]
+    x_bld = hidden.transpose(0, 1).float()  # [1, L, D]
+
+    seg_max = torch.full((1, S), -1e9, device=s_fp32.device, dtype=torch.float32)
+    seg_max.scatter_reduce_(1, rsi, s_fp32.detach(), reduce="amax", include_self=True)
+    shifted = (s_fp32 - seg_max.gather(1, rsi)).clamp(min=-30.0, max=30.0)
+    exp_s = torch.exp(shifted)
+    seg_denom = torch.zeros((1, S), device=s_fp32.device, dtype=torch.float32)
+    seg_denom.scatter_add_(1, rsi, exp_s)
+    weights = exp_s / seg_denom.gather(1, rsi).clamp_min(1e-9)  # [1, L]
+
+    y = torch.zeros((1, S, D), device=x_bld.device, dtype=torch.float32)
+    y.scatter_add_(1, rsi.unsqueeze(-1).expand(1, L, D), x_bld * weights.unsqueeze(-1))
+    return y.transpose(0, 1).to(hidden.dtype)
+
+
+def _zscore_clamp(t: torch.Tensor, clip: float = 5.0) -> torch.Tensor:
+    flat = t.reshape(t.shape[0], -1)
+    mean = flat.mean(dim=-1, keepdim=True)
+    std = flat.std(dim=-1, keepdim=True, unbiased=False).clamp_min(1e-5)
+    return ((flat - mean) / std).clamp(-clip, clip)
+
+
+def compute_2d_structural_features(
+    x_flat: torch.Tensor,
+    h: int,
+    w: int,
+    clip: float = 5.0,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Compute standardized per-image 2D local dissimilarity and patch norm features in fp32.
+
+    Returns:
+        z_nbr_l2: [B, h*w] standardized 4-neighbor L2 dissimilarity (clamped to [-clip, clip])
+        struct_feats: [B, h*w, 3] stacked [z_nbr_l2, z_nbr_cos, z_x_norm]
+    """
+    with torch.no_grad():
+        B, L, D = x_flat.shape
+        x_2d = x_flat.detach().float().view(B, h, w, D)
+        x_norm = x_2d.norm(dim=-1)  # [B, h, w]
+        x_unit = F.normalize(x_2d, dim=-1, eps=1e-6)
+
+        l2_sum = torch.zeros(B, h, w, device=x_2d.device, dtype=torch.float32)
+        cos_sum = torch.zeros(B, h, w, device=x_2d.device, dtype=torch.float32)
+        cnt = torch.zeros(B, h, w, device=x_2d.device, dtype=torch.float32)
+
+        if w > 1:
+            d_h = (x_2d[:, :, 1:, :] - x_2d[:, :, :-1, :]).norm(dim=-1)
+            c_h = (x_unit[:, :, 1:, :] * x_unit[:, :, :-1, :]).sum(dim=-1).clamp(-1.0, 1.0)
+            l2_sum[:, :, :-1] += d_h
+            l2_sum[:, :, 1:] += d_h
+            cos_sum[:, :, :-1] += c_h
+            cos_sum[:, :, 1:] += c_h
+            cnt[:, :, :-1] += 1.0
+            cnt[:, :, 1:] += 1.0
+        if h > 1:
+            d_v = (x_2d[:, 1:, :, :] - x_2d[:, :-1, :, :]).norm(dim=-1)
+            c_v = (x_unit[:, 1:, :, :] * x_unit[:, :-1, :, :]).sum(dim=-1).clamp(-1.0, 1.0)
+            l2_sum[:, :-1, :] += d_v
+            l2_sum[:, 1:, :] += d_v
+            cos_sum[:, :-1, :] += c_v
+            cos_sum[:, 1:, :] += c_v
+            cnt[:, :-1, :] += 1.0
+            cnt[:, 1:, :] += 1.0
+
+        cnt = cnt.clamp_min(1.0)
+        nbr_l2 = l2_sum / cnt
+        nbr_cos = (0.5 * (1.0 - cos_sum / cnt)).clamp(0.0, 1.0)
+
+        z_nbr_l2 = _zscore_clamp(nbr_l2, clip=clip)
+        z_nbr_cos = _zscore_clamp(nbr_cos, clip=clip)
+        z_x_norm = _zscore_clamp(x_norm, clip=clip)
+        struct_feats = torch.stack((z_nbr_l2, z_nbr_cos, z_x_norm), dim=-1)
+    return z_nbr_l2, struct_feats
+
+
 def _rotate_2d(
     t: torch.Tensor,
     pos_h: torch.Tensor,
@@ -149,7 +248,14 @@ class TransformerBPBlock(nn.Module):
 
 
 class TransformerBoundaryPredictor(nn.Module):
-    """Bottlenecked Pre-Norm 2D-RoPE Transformer boundary predictor for DRIP."""
+    """Bottlenecked Pre-Norm 2D-RoPE Transformer boundary predictor for DRIP.
+
+    Supports both:
+      - v1 (`struct_prior="none"`, `train_selection="bernoulli"`): pure Transformer logits + RelaxedBernoulli.
+      - v2 (`struct_prior="nbr_l2_2d"`, `train_selection="topk"`): 2D local L2 dissimilarity structural residual
+        prior (`logits = struct_scale * z_nbr_l2 + delta_z_TF`) with 3-channel structural feature fusion into
+        the 2D-RoPE Transformer and deterministic top-k boundary selection during both training and inference.
+    """
 
     def __init__(
         self,
@@ -164,10 +270,17 @@ class TransformerBoundaryPredictor(nn.Module):
         inference_mode: str = "topk",
         use_sdpa: bool = True,
         rope_theta: float = 10000.0,
+        struct_prior: str = "none",
+        struct_scale_init: float = 1.5,
+        train_selection: str = "bernoulli",
     ):
         super().__init__()
         if inference_mode not in ("topk", "two_tailed"):
             raise ValueError(f"inference_mode must be 'topk' or 'two_tailed', got {inference_mode!r}")
+        if struct_prior not in ("none", "nbr_l2_2d"):
+            raise ValueError(f"struct_prior must be 'none' or 'nbr_l2_2d', got {struct_prior!r}")
+        if train_selection not in ("bernoulli", "topk"):
+            raise ValueError(f"train_selection must be 'bernoulli' or 'topk', got {train_selection!r}")
 
         self.d_model = d_model
         self.d_bp = d_bp
@@ -180,14 +293,27 @@ class TransformerBoundaryPredictor(nn.Module):
         self.threshold = threshold
         self.inference_mode = inference_mode
         self.use_sdpa = use_sdpa
+        self.struct_prior = struct_prior
+        self.struct_scale_init = float(struct_scale_init)
+        self.train_selection = train_selection
 
         self.in_norm = nn.LayerNorm(d_model)
         self.in_proj = nn.Linear(d_model, d_bp)
+        if self.struct_prior != "none":
+            self.struct_in_proj = nn.Linear(3, d_bp)
+            self.struct_scale = nn.Parameter(torch.tensor(self.struct_scale_init, dtype=torch.float32))
+        else:
+            self.struct_in_proj = None
+            self.struct_scale = None
         self.blocks = nn.ModuleList(
             [TransformerBPBlock(d_bp, n_heads, mlp_ratio=mlp_ratio, rope_theta=rope_theta) for _ in range(n_layers)]
         )
         self.out_norm = nn.LayerNorm(d_bp)
         self.head = nn.Linear(d_bp, 1)
+
+        self.last_logits = None
+        self.last_delta_z_std = None
+        self.last_logits_std = None
 
         self.reset_parameters()
 
@@ -195,11 +321,17 @@ class TransformerBoundaryPredictor(nn.Module):
         for m in self.modules():
             if isinstance(m, (nn.Linear, nn.LayerNorm)):
                 m.reset_parameters()
-        # Small non-zero head weight so step-0 logits stay near logit(prior) while still
-        # delivering strictly non-zero gradients to all Transformer layers on step 0.
+        # Small non-zero head weight so step-0 logits stay near prior (or struct_scale * z_nbr_l2)
+        # while still delivering strictly non-zero gradients to all Transformer layers on step 0.
         nn.init.normal_(self.head.weight, mean=0.0, std=0.05 / math.sqrt(self.d_bp))
-        p = min(max(float(self.prior), 1e-4), 1.0 - 1e-4)
-        nn.init.constant_(self.head.bias, math.log(p / (1.0 - p)))
+        if self.struct_prior != "none":
+            nn.init.normal_(self.struct_in_proj.weight, mean=0.0, std=0.25 / math.sqrt(3.0))
+            nn.init.zeros_(self.struct_in_proj.bias)
+            self.struct_scale.data.fill_(self.struct_scale_init)
+            nn.init.zeros_(self.head.bias)
+        else:
+            p = min(max(float(self.prior), 1e-4), 1.0 - 1e-4)
+            nn.init.constant_(self.head.bias, math.log(p / (1.0 - p)))
 
     def predict_logits(
         self,
@@ -213,14 +345,49 @@ class TransformerBoundaryPredictor(nn.Module):
         hidden = x_flat.to(weight_dtype)
         hidden = self.in_proj(self.in_norm(hidden))
 
+        z_struct = None
+        if self.struct_prior == "nbr_l2_2d":
+            z_struct, struct_feats = compute_2d_structural_features(x_flat, h, w)
+            hidden = hidden + self.struct_in_proj(struct_feats.to(weight_dtype))
+
         pos_h = torch.arange(h, device=hidden.device, dtype=torch.float32).repeat_interleave(w)
         pos_w = torch.arange(w, device=hidden.device, dtype=torch.float32).repeat(h)
 
         for blk in self.blocks:
             hidden = blk(hidden, pos_h, pos_w, use_sdpa=self.use_sdpa, attn_dtype=attn_dtype)
 
-        logits = self.head(self.out_norm(hidden)).squeeze(-1).float()
+        delta_z = self.head(self.out_norm(hidden)).squeeze(-1).float()
+        if z_struct is not None:
+            logits = self.struct_scale.float() * z_struct + delta_z
+        else:
+            logits = delta_z
+
+        self.last_delta_z_std = float(delta_z.detach().std(unbiased=False).item())
+        self.last_logits_std = float(logits.detach().std(unbiased=False).item())
         return logits
+
+    def _select_hard_boundaries(self, scores: torch.Tensor, mode: str) -> torch.Tensor:
+        B, T = scores.shape
+        k = max(1, min(int(T * self.compression_rate), T))
+        hard_boundaries = torch.zeros_like(scores)
+
+        if k > 1:
+            n = k - 1
+            if mode == "topk":
+                topk_idx = scores[:, :-1].topk(k=n, dim=-1, largest=True).indices
+                hard_boundaries.scatter_(1, topk_idx, 1.0)
+            else:
+                # Overlap-proof two-tailed 5:5 selection using argsort (immune to ties).
+                order = scores[:, :-1].argsort(dim=-1, descending=True)
+                n_high = round(n * 0.5)
+                n_low = n - n_high
+                if n_high > 0:
+                    hard_boundaries.scatter_(1, order[:, :n_high], 1.0)
+                if n_low > 0:
+                    hard_boundaries.scatter_(1, order[:, (T - 1) - n_low :], 1.0)
+
+        hard_boundaries[:, -1] = 1.0
+        return hard_boundaries
 
     def forward(
         self,
@@ -230,7 +397,13 @@ class TransformerBoundaryPredictor(nn.Module):
         attn_dtype: Optional[torch.dtype] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         boundary_logits = self.predict_logits(x_flat, h, w, attn_dtype=attn_dtype)
+        self.last_logits = boundary_logits
         boundary_probs = torch.sigmoid(boundary_logits)
+        if self.train_selection == "topk":
+            with torch.no_grad():
+                hard_boundaries = self._select_hard_boundaries(boundary_logits.detach(), mode="topk")
+            return boundary_probs, hard_boundaries
+
         with torch.no_grad():
             bernoulli = torch.distributions.relaxed_bernoulli.RelaxedBernoulli(
                 temperature=self.temp,
@@ -250,28 +423,10 @@ class TransformerBoundaryPredictor(nn.Module):
         attn_dtype: Optional[torch.dtype] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         boundary_logits = self.predict_logits(x_flat, h, w, attn_dtype=attn_dtype)
+        self.last_logits = boundary_logits
         boundary_probs = torch.sigmoid(boundary_logits)
-
-        B, T = boundary_probs.shape
-        k = max(1, min(int(T * self.compression_rate), T))
-        hard_boundaries = torch.zeros_like(boundary_probs)
-
-        if k > 1:
-            n = k - 1
-            if self.inference_mode == "topk":
-                topk_idx = boundary_probs[:, :-1].topk(k=n, dim=-1, largest=True).indices
-                hard_boundaries.scatter_(1, topk_idx, 1.0)
-            else:
-                # Overlap-proof two-tailed 5:5 selection using argsort (immune to ties).
-                order = boundary_probs[:, :-1].argsort(dim=-1, descending=True)
-                n_high = round(n * 0.5)
-                n_low = n - n_high
-                if n_high > 0:
-                    hard_boundaries.scatter_(1, order[:, :n_high], 1.0)
-                if n_low > 0:
-                    hard_boundaries.scatter_(1, order[:, (T - 1) - n_low :], 1.0)
-
-        hard_boundaries[:, -1] = 1.0
+        # Ranking on logits avoids sigmoid float32 saturation ties when |logit| is large.
+        hard_boundaries = self._select_hard_boundaries(boundary_logits, mode=self.inference_mode)
         return boundary_probs, hard_boundaries
 
     def calc_loss(self, preds: torch.Tensor) -> torch.Tensor:
@@ -302,9 +457,16 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
         threshold: float = 0.5,
         inference_mode: str = "topk",
         use_sdpa: bool = True,
+        struct_prior: str = "none",
+        pool_mode: str = "mean",
+        train_selection: str = "bernoulli",
+        struct_scale_init: float = 1.5,
         drip_transformer_path: Optional[str] = None,
     ):
         super().__init__(compression_ratio)
+        if pool_mode not in ("mean", "weighted"):
+            raise ValueError(f"pool_mode must be 'mean' or 'weighted', got {pool_mode!r}")
+
         self.hidden_size = hidden_size
         self.d_bp = d_bp
         self.n_layers = n_layers
@@ -312,6 +474,10 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
         self.mlp_ratio = mlp_ratio
         self.temperature = temperature
         self.inference_mode = inference_mode
+        self.struct_prior = struct_prior
+        self.pool_mode = pool_mode
+        self.train_selection = train_selection
+        self.struct_scale_init = float(struct_scale_init)
 
         self.boundary_predictor = TransformerBoundaryPredictor(
             d_model=hidden_size,
@@ -324,6 +490,9 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
             threshold=threshold,
             inference_mode=inference_mode,
             use_sdpa=use_sdpa,
+            struct_prior=struct_prior,
+            struct_scale_init=struct_scale_init,
+            train_selection=train_selection,
         )
         # Non-trainable fallback buffer (S >= 1 always because the last token is forced to 1.0).
         self.register_buffer("null_token", torch.zeros(1, 1, hidden_size), persistent=False)
@@ -344,7 +513,9 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
         print(
             f"DRIP-Transformer weights loaded (ratio={self.compression_ratio}, "
             f"d_bp={self.d_bp}, layers={self.n_layers}, heads={self.n_heads}, "
-            f"inference_mode={self.boundary_predictor.inference_mode})",
+            f"inference_mode={self.boundary_predictor.inference_mode}, "
+            f"struct_prior={self.struct_prior}, pool_mode={self.pool_mode}, "
+            f"train_selection={self.train_selection})",
             flush=True,
         )
 
@@ -402,7 +573,24 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
         indices = torch.where(hard_boundaries[0].detach() > 0.5)[0]
         self.last_kept_indices = indices.detach()
 
-        if self.training:
+        if self.pool_mode == "weighted":
+            logits_for_pool = self.boundary_predictor.last_logits
+            self.boundary_predictor.last_logits = None
+            compressed = weighted_segment_pool(
+                hard_boundaries=hard_boundaries,
+                scores=logits_for_pool,
+                hidden=x_flat.transpose(0, 1),
+                null_group=self.null_token,
+            ).transpose(0, 1)
+            if self.training:
+                if self.train_selection == "topk":
+                    self.last_boundary_loss = x.new_zeros((), dtype=torch.float32)
+                else:
+                    self.last_boundary_loss = self.boundary_predictor.calc_loss(soft_boundaries)
+            else:
+                self.last_boundary_loss = None
+        elif self.training:
+            self.boundary_predictor.last_logits = None
             compressed = sym_merge_downsample(
                 boundaries=hard_boundaries,
                 hidden=x_flat.transpose(0, 1),
@@ -410,6 +598,7 @@ class DRIPTransformerCompressor(BaseVTCCompressor):
             ).transpose(0, 1)
             self.last_boundary_loss = self.boundary_predictor.calc_loss(soft_boundaries)
         else:
+            self.boundary_predictor.last_logits = None
             compressed = downsample(
                 boundaries=hard_boundaries,
                 hidden=x_flat.transpose(0, 1),

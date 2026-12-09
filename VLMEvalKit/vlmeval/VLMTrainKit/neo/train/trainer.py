@@ -60,6 +60,10 @@ class LoRATrainer(Trainer):
         self._lm_loss_count = 0
         self._boundary_rate_sum = 0.0
         self._boundary_rate_count = 0
+        self._delta_z_std_sum = 0.0
+        self._delta_z_std_count = 0
+        self._logits_std_sum = 0.0
+        self._logits_std_count = 0
         self._last_bp_grad_norm = None
         self._last_lora_grad_norm = None
         if getattr(self.model, "vtc_method", None) == "drip_transformer":
@@ -195,6 +199,14 @@ class LoRATrainer(Trainer):
                 if last_b is not None:
                     self._boundary_rate_sum += last_b.float().mean().item()
                     self._boundary_rate_count += 1
+                bp = getattr(self.model.compressor, "boundary_predictor", None)
+                if bp is not None:
+                    if getattr(bp, "last_delta_z_std", None) is not None:
+                        self._delta_z_std_sum += float(bp.last_delta_z_std)
+                        self._delta_z_std_count += 1
+                    if getattr(bp, "last_logits_std", None) is not None:
+                        self._logits_std_sum += float(bp.last_logits_std)
+                        self._logits_std_count += 1
         return (loss, outputs) if return_outputs else loss
 
     def log(self, logs, start_time=None):
@@ -211,6 +223,17 @@ class LoRATrainer(Trainer):
                 logs["boundary_rate"] = self._boundary_rate_sum / self._boundary_rate_count
                 self._boundary_rate_sum = 0.0
                 self._boundary_rate_count = 0
+            if self._delta_z_std_count > 0:
+                logs["delta_z_std"] = self._delta_z_std_sum / self._delta_z_std_count
+                self._delta_z_std_sum = 0.0
+                self._delta_z_std_count = 0
+            if self._logits_std_count > 0:
+                logs["logits_std"] = self._logits_std_sum / self._logits_std_count
+                self._logits_std_sum = 0.0
+                self._logits_std_count = 0
+            bp = getattr(getattr(self.model, "compressor", None), "boundary_predictor", None)
+            if bp is not None and getattr(bp, "struct_scale", None) is not None:
+                logs["struct_scale"] = float(bp.struct_scale.detach().float().item())
             if self._last_bp_grad_norm is not None:
                 logs["bp_grad_norm"] = self._last_bp_grad_norm
             if self._last_lora_grad_norm is not None:

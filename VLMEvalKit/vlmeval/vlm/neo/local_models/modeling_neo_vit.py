@@ -181,6 +181,10 @@ class NEOVisionEmbeddings(nn.Module):
                 "mlp_ratio": getattr(config, "drip_tf_mlp_ratio", 4),
                 "temperature": getattr(config, "drip_temperature", 0.1),
                 "inference_mode": getattr(config, "drip_tf_inference_mode", "topk"),
+                "struct_prior": getattr(config, "drip_tf_struct_prior", "none"),
+                "pool_mode": getattr(config, "drip_tf_pool_mode", "mean"),
+                "train_selection": getattr(config, "drip_tf_train_selection", "bernoulli"),
+                "struct_scale_init": getattr(config, "drip_tf_struct_scale_init", 1.5),
                 "drip_transformer_path": getattr(config, "drip_transformer_path", None),
             }
 

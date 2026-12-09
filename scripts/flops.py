@@ -53,6 +53,8 @@ METHODS = {
     "drip_transformer": ("DRIP-Transformer (1L d512, SDPA)", [2, 4, 8]),
     "drip_transformer_explicit": ("DRIP-Transformer (1L d512, explicit)", [2, 4, 8]),
     "drip_transformer_2l": ("DRIP-Transformer (2L d512, SDPA)", [4]),
+    "drip_transformer_v2": ("DRIP-Transformer v2 (1L d512, SDPA)", [2, 4, 8]),
+    "drip_transformer_v2_2l": ("DRIP-Transformer v2 (2L d512, SDPA)", [4]),
     "perceiver_learned": ("Perceiver (learned queries)", [2, 4, 8]),
 }
 
@@ -211,6 +213,7 @@ def main():
             elif vtc_method.startswith("drip_transformer"):
                 n_layers = 2 if vtc_method.endswith("_2l") else 1
                 measure_use_sdpa = not vtc_method.endswith("_explicit")
+                is_v2 = "_v2" in vtc_method
                 kwargs = {
                     "hidden_size": embeddings.llm_embed_dim,
                     "d_bp": 512,
@@ -218,6 +221,10 @@ def main():
                     "n_heads": 8,
                     "mlp_ratio": 4,
                     "use_sdpa": False,  # explicit matmul during FlopCounterMode so attention MACs are counted
+                    "struct_prior": "nbr_l2_2d" if is_v2 else "none",
+                    "pool_mode": "weighted" if is_v2 else "mean",
+                    "train_selection": "topk" if is_v2 else "bernoulli",
+                    "struct_scale_init": 1.5,
                 }
                 vtc_method = "drip_transformer"
 

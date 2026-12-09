@@ -125,6 +125,10 @@ class NEOChat(BaseModel):
                  drip_tf_heads=8,
                  drip_tf_mlp_ratio=4,
                  drip_tf_inference_mode="topk",
+                 drip_tf_struct_prior="none",
+                 drip_tf_pool_mode="mean",
+                 drip_tf_train_selection="bernoulli",
+                 drip_tf_struct_scale_init=1.5,
                  perceiver_path=None,
                  perceiver_queries="pooled",
                  # LLM-stage VTC
@@ -236,6 +240,10 @@ class NEOChat(BaseModel):
                 config.vision_config.drip_tf_heads = drip_tf_heads
                 config.vision_config.drip_tf_mlp_ratio = drip_tf_mlp_ratio
                 config.vision_config.drip_tf_inference_mode = drip_tf_inference_mode
+                config.vision_config.drip_tf_struct_prior = drip_tf_struct_prior
+                config.vision_config.drip_tf_pool_mode = drip_tf_pool_mode
+                config.vision_config.drip_tf_train_selection = drip_tf_train_selection
+                config.vision_config.drip_tf_struct_scale_init = drip_tf_struct_scale_init
             config.vision_config.perceiver_queries = perceiver_queries
 
             print(f"[NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)

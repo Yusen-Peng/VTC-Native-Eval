@@ -22,14 +22,20 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "VLMEvalKit"))
 try:
     from vlmeval.vlm.neo.local_models.compressors import build_compressor
     from vlmeval.vlm.neo.local_models.compressors.drip_modules.BP import downsample
-    from vlmeval.vlm.neo.local_models.compressors.drip_transformer import sym_merge_downsample
+    from vlmeval.vlm.neo.local_models.compressors.drip_transformer import (
+        sym_merge_downsample,
+        weighted_segment_pool,
+    )
 except ModuleNotFoundError:
     # Tier-1 lightweight env (e.g. ~/.venvs/nanogpt) lacks VLMEvalKit's top-level deps (validators, etc.);
     # load the self-contained compressors subpackage directly without triggering vlmeval/__init__.py.
     sys.path.insert(0, os.path.join(REPO_ROOT, "VLMEvalKit", "vlmeval", "vlm", "neo"))
     from local_models.compressors import build_compressor
     from local_models.compressors.drip_modules.BP import downsample
-    from local_models.compressors.drip_transformer import sym_merge_downsample
+    from local_models.compressors.drip_transformer import (
+        sym_merge_downsample,
+        weighted_segment_pool,
+    )
 
 
 def test_shapes_and_counts(device: torch.device):
@@ -226,6 +232,7 @@ def test_timing_and_flops_2048(device: torch.device):
         ("MLP-DRIP 4x", "drip", dict(hidden_size=2048, intermediate_size=4096)),
         ("DRIP-TF 1L d512 4x (SDPA)", "drip_transformer", dict(hidden_size=2048, d_bp=512, n_layers=1, n_heads=8, use_sdpa=True)),
         ("DRIP-TF 1L d512 4x (explicit)", "drip_transformer", dict(hidden_size=2048, d_bp=512, n_layers=1, n_heads=8, use_sdpa=False)),
+        ("DRIP-TF v2 1L d512 4x (SDPA)", "drip_transformer", dict(hidden_size=2048, d_bp=512, n_layers=1, n_heads=8, use_sdpa=True, struct_prior="nbr_l2_2d", pool_mode="weighted", train_selection="topk", struct_scale_init=1.5)),
         ("DRIP-TF 2L d512 4x (SDPA)", "drip_transformer", dict(hidden_size=2048, d_bp=512, n_layers=2, n_heads=8, use_sdpa=True)),
     ]:
         comp = build_compressor(method, compression_ratio=0.25, **kw).to(device).eval()
@@ -263,8 +270,126 @@ def test_timing_and_flops_2048(device: torch.device):
         print(f"  {label:32s}: {n_params/1e6:5.2f}M params | {flops_g:6.2f} GFLOPs | {avg_ms:6.2f} ms")
 
 
-def test_real_neo_2b_lm_gradient(device: torch.device, model_path: str):
-    print("[NEO] Testing real NEO-2B-SFT forward + backward with boundary_loss_weight=0.0...")
+def test_v2_structural_wpool(device: torch.device):
+    print("[v2] Testing DRIP-Transformer v2 (nbr_l2_2d prior + topk + weighted_segment_pool)...")
+    torch.set_grad_enabled(True)
+    torch.manual_seed(11)
+    v2_kw = dict(
+        compression_ratio=0.25,
+        hidden_size=2048,
+        d_bp=512,
+        n_layers=1,
+        n_heads=8,
+        mlp_ratio=4,
+        struct_prior="nbr_l2_2d",
+        pool_mode="weighted",
+        train_selection="topk",
+        struct_scale_init=1.5,
+    )
+    comp = build_compressor("drip_transformer", **v2_kw).to(device).float()
+
+    # 1. Exact train-vs-eval parity (zero train-test mismatch) and exact token count on variable grids
+    for h, w in [(1, 1), (4, 6), (17, 23), (32, 32)]:
+        x = torch.randn(1, h, w, 2048, device=device, dtype=torch.bfloat16)
+        expected_k = max(1, min(int(h * w * 0.25), h * w))
+        comp.train()
+        with torch.no_grad():
+            out_tr, idx_tr = comp.forward_with_indices(x)
+        comp.eval()
+        with torch.no_grad():
+            out_ev, idx_ev = comp.forward_with_indices(x)
+        assert out_tr.shape == (1, expected_k, 2048)
+        assert torch.equal(idx_tr, idx_ev), f"v2 train/eval index mismatch on ({h},{w})"
+        # GPU scatter_add_ atomic order can shift fp32 by ~1e-7, crossing a bf16 rounding boundary (1 ULP = 2^-9).
+        assert torch.allclose(out_tr.float(), out_ev.float(), atol=1e-2, rtol=1e-2), (
+            f"v2 train/eval output mismatch on ({h},{w}): {(out_tr.float() - out_ev.float()).abs().max().item()}"
+        )
+        assert comp.last_boundary_loss is None
+    # Verify exact fp32 train/eval agreement (< 1e-5) without bf16 rounding amplification
+    xf = torch.randn(1, 32, 32, 2048, device=device, dtype=torch.float32)
+    comp.train()
+    with torch.no_grad():
+        of_tr, if_tr = comp.forward_with_indices(xf)
+    comp.eval()
+    with torch.no_grad():
+        of_ev, if_ev = comp.forward_with_indices(xf)
+    assert torch.equal(if_tr, if_ev)
+    assert (of_tr - of_ev).abs().max().item() < 1e-5, f"v2 fp32 train/eval diff: {(of_tr - of_ev).abs().max().item()}"
+
+    # 2. Constant-score weighted_segment_pool matches discrete downsample exactly
+    L, D = 128, 64
+    h_in = torch.randn(L, 1, D, device=device, dtype=torch.float32)
+    b = (torch.rand(1, L, device=device) < 0.25).float()
+    b[:, -1] = 1.0
+    null = torch.zeros(1, 1, D, device=device)
+    y_disc = downsample(b, h_in, null)
+    y_wp = weighted_segment_pool(b, torch.zeros(1, L, device=device), h_in, null)
+    max_err = (y_disc - y_wp).abs().max().item()
+    assert max_err < 1e-5, f"weighted_segment_pool constant-score err={max_err}"
+
+    # 3. Uniform-image NaN safety (all patches identical -> std=0)
+    x_unif = torch.ones(1, 8, 8, 2048, device=device, dtype=torch.bfloat16)
+    comp.eval()
+    with torch.no_grad():
+        out_u, idx_u = comp.forward_with_indices(x_unif)
+    assert torch.isfinite(out_u).all() and idx_u.numel() == 16
+
+    # 4. LM-loss-only gradients to every Transformer v2 param (except shift-invariant head.bias)
+    comp.train()
+    comp.zero_grad()
+    dummy_lm = nn.Linear(2048, 32, device=device, dtype=torch.bfloat16)
+    x = torch.randn(1, 32, 32, 2048, device=device, dtype=torch.bfloat16)
+    compressed, idx = comp.forward_with_indices(x)
+    assert comp.last_boundary_loss is not None and comp.last_boundary_loss.item() == 0.0
+    assert comp.boundary_predictor.last_logits is None  # no stale graph leaked
+    lm_loss = dummy_lm(compressed).float().pow(2).mean()
+    lm_loss.backward()
+
+    missing = []
+    for name, p in comp.named_parameters():
+        if name.endswith("head.bias"):
+            # Softmax inside weighted_segment_pool is exactly shift-invariant -> dL/d(head.bias) == 0.
+            continue
+        gn = 0.0 if p.grad is None else p.grad.detach().float().norm().item()
+        if not (gn > 0.0 and torch.isfinite(p.grad).all()):
+            missing.append((name, gn))
+    assert not missing, f"v2 zero/missing grads from LM loss alone: {missing}"
+    s_gn = comp.boundary_predictor.struct_scale.grad.abs().item()
+    si_gn = comp.boundary_predictor.struct_in_proj.weight.grad.float().norm().item()
+    q_gn = comp.boundary_predictor.blocks[0].q_proj.weight.grad.float().norm().item()
+    tot_gn = sum(p.grad.detach().float().pow(2).sum().item() for p in comp.parameters() if p.grad is not None) ** 0.5
+    print(f"  v2 LM-only grads: total={tot_gn:.4e}, struct_scale={s_gn:.4e}, struct_in_proj={si_gn:.4e}, q_proj={q_gn:.4e}")
+
+    # 5. Resolution-invariance scaling check (16x16 vs 64x64)
+    scale_norms = {}
+    for side in (16, 64):
+        comp.zero_grad()
+        xs = torch.randn(1, side, side, 2048, device=device, dtype=torch.bfloat16)
+        cs, _ = comp.forward_with_indices(xs)
+        dummy_lm(cs).float().pow(2).mean().backward()
+        scale_norms[side] = sum(p.grad.detach().float().pow(2).sum().item() for p in comp.parameters() if p.grad is not None) ** 0.5
+    ratio = scale_norms[64] / max(scale_norms[16], 1e-12)
+    print(f"  v2 resolution scaling: 16x16={scale_norms[16]:.4e}, 64x64={scale_norms[64]:.4e}, ratio={ratio:.2f}x")
+    assert ratio < 2.0, f"v2 grad norm grew excessively with resolution: {ratio:.2f}x"
+
+    # 6. Strict checkpoint roundtrip
+    with tempfile.TemporaryDirectory() as tmpdir:
+        ckpt = os.path.join(tmpdir, "drip_transformer.bin")
+        torch.save({k: v.detach().cpu().clone() for k, v in comp.named_parameters()}, ckpt)
+        comp2 = build_compressor("drip_transformer", **v2_kw).to(device).float().eval()
+        comp2.load_drip_transformer_weights(ckpt)
+        comp.eval()
+        with torch.no_grad():
+            o1, i1 = comp.forward_with_indices(x)
+            o2, i2 = comp2.forward_with_indices(x)
+        for (k1, p1), (k2, p2) in zip(comp.named_parameters(), comp2.named_parameters()):
+            assert k1 == k2 and torch.equal(p1, p2), f"param mismatch on {k1}"
+        assert torch.equal(i1, i2) and torch.allclose(o1.float(), o2.float(), atol=1e-2, rtol=1e-2)
+    print("  PASS: DRIP-Transformer v2 train/eval parity, wpool exactness, LM grads, resolution scaling, strict ckpt.")
+
+
+def test_real_neo_2b_lm_gradient(device: torch.device, model_path: str, v2: bool = False):
+    print(f"[NEO] Testing real NEO-2B-SFT forward + backward ({'v2' if v2 else 'v1'}, boundary_loss_weight=0.0)...")
     from transformers import AutoTokenizer
     from vlmeval.vlm.neo.local_models.configuration_neo_chat import NEOChatConfig
     from vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
@@ -283,6 +408,11 @@ def test_real_neo_2b_lm_gradient(device: torch.device, model_path: str):
     config.vision_config.drip_tf_layers = 1
     config.vision_config.drip_tf_heads = 8
     config.vision_config.drip_tf_mlp_ratio = 4
+    if v2:
+        config.vision_config.drip_tf_struct_prior = "nbr_l2_2d"
+        config.vision_config.drip_tf_pool_mode = "weighted"
+        config.vision_config.drip_tf_train_selection = "topk"
+        config.vision_config.drip_tf_struct_scale_init = 1.5
     config.vision_config.boundary_loss_weight = 0.0  # PURE LM LOSS ONLY
 
     model = NEOChatModel.from_pretrained(
@@ -328,21 +458,29 @@ def test_real_neo_2b_lm_gradient(device: torch.device, model_path: str):
 
     zero_params = []
     for name, p in model.compressor.named_parameters():
+        if v2 and name.endswith("head.bias"):
+            continue
         gn = 0.0 if p.grad is None else p.grad.detach().float().norm().item()
         if not (gn > 0.0 and torch.isfinite(p.grad).all()):
             zero_params.append((name, gn))
     assert not zero_params, f"Zero/missing grads from real NEO-2B LM loss: {zero_params}"
-    total_gn = sum(p.grad.detach().float().pow(2).sum().item() for p in model.compressor.parameters()) ** 0.5
+    total_gn = sum(p.grad.detach().float().pow(2).sum().item() for p in model.compressor.parameters() if p.grad is not None) ** 0.5
     q_gn = model.compressor.boundary_predictor.blocks[0].q_proj.weight.grad.float().norm().item()
     k_gn = model.compressor.boundary_predictor.blocks[0].k_proj.weight.grad.float().norm().item()
     v_gn = model.compressor.boundary_predictor.blocks[0].v_proj.weight.grad.float().norm().item()
-    print(f"  REAL NEO-2B LM loss = {out.loss.item():.4f} | total BP grad norm = {total_gn:.4e} | q={q_gn:.4e}, k={k_gn:.4e}, v={v_gn:.4e}")
+    extra = ""
+    if v2:
+        s_gn = model.compressor.boundary_predictor.struct_scale.grad.abs().item()
+        si_gn = model.compressor.boundary_predictor.struct_in_proj.weight.grad.float().norm().item()
+        extra = f", struct_scale={s_gn:.4e}, struct_in_proj={si_gn:.4e}"
+    print(f"  REAL NEO-2B ({'v2' if v2 else 'v1'}) LM loss = {out.loss.item():.4f} | total BP grad norm = {total_gn:.4e} | q={q_gn:.4e}, k={k_gn:.4e}, v={v_gn:.4e}{extra}")
     print("  PASS: real NEO-2B-SFT LM loss delivers non-zero gradients to every Transformer BP layer.")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--with-neo", action="store_true", help="also run real NEO-2B-SFT LM gradient flow test")
+    ap.add_argument("--v2", action="store_true", help="run real NEO-2B gradient flow test on v2 config")
     ap.add_argument("--model-path", default="Paranioar/NEO1_0-2B-SFT")
     args = ap.parse_args()
 
@@ -357,9 +495,10 @@ def main():
     test_sdpa_vs_explicit_consistency(device)
     test_lm_loss_only_gradients(device)
     test_checkpoint_roundtrip(device)
+    test_v2_structural_wpool(device)
     test_timing_and_flops_2048(device)
     if args.with_neo:
-        test_real_neo_2b_lm_gradient(device, args.model_path)
+        test_real_neo_2b_lm_gradient(device, args.model_path, v2=args.v2)
     print("ALL TESTS PASSED.")
 
 

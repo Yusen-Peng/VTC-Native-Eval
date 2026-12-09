@@ -22,8 +22,12 @@
 #   DRIP_TF_DIM          (default: 512)
 #   DRIP_TF_LAYERS       (default: 1)
 #   DRIP_TF_HEADS        (default: 8)
-#   DRIP_TF_MLP_RATIO    (default: 4)
-#   BOUNDARY_LOSS_WEIGHT (default: 2.0)
+#   DRIP_TF_MLP_RATIO         (default: 4)
+#   DRIP_TF_STRUCT_PRIOR      (default: none; v2: nbr_l2_2d)
+#   DRIP_TF_POOL_MODE         (default: mean; v2: weighted)
+#   DRIP_TF_TRAIN_SELECTION   (default: bernoulli; v2: topk)
+#   DRIP_TF_STRUCT_SCALE_INIT (default: 1.5)
+#   BOUNDARY_LOSS_WEIGHT      (default: 2.0)
 #   SUFFIX               (default: "")
 #   SAVE_STEPS           (default: 10)
 #   MAX_STEPS            (optional, smoke only)
@@ -38,6 +42,10 @@ DRIP_TF_DIM=${DRIP_TF_DIM:-512}
 DRIP_TF_LAYERS=${DRIP_TF_LAYERS:-1}
 DRIP_TF_HEADS=${DRIP_TF_HEADS:-8}
 DRIP_TF_MLP_RATIO=${DRIP_TF_MLP_RATIO:-4}
+DRIP_TF_STRUCT_PRIOR=${DRIP_TF_STRUCT_PRIOR:-none}
+DRIP_TF_POOL_MODE=${DRIP_TF_POOL_MODE:-mean}
+DRIP_TF_TRAIN_SELECTION=${DRIP_TF_TRAIN_SELECTION:-bernoulli}
+DRIP_TF_STRUCT_SCALE_INIT=${DRIP_TF_STRUCT_SCALE_INIT:-1.5}
 BOUNDARY_LOSS_WEIGHT=${BOUNDARY_LOSS_WEIGHT:-2.0}
 SAVE_STEPS=${SAVE_STEPS:-10}
 
@@ -69,7 +77,7 @@ mllm="Paranioar/NEO1_0-2B-SFT"
 
 echo "===== $(date) :: ${run_name} on ${NGPU} GPU(s), grad_accum ${grad_accum_steps}, data ${DATASETS} ====="
 echo "commit: $(git -C "$REPO" rev-parse HEAD)  dirty: $(git -C "$REPO" status --porcelain | wc -l)"
-echo "config: RATIO=${RATIO} COMP_LR=${COMP_LR} DRIP_TEMP=${DRIP_TEMP} DIM=${DRIP_TF_DIM} LAYERS=${DRIP_TF_LAYERS} HEADS=${DRIP_TF_HEADS} MLP_RATIO=${DRIP_TF_MLP_RATIO} BLW=${BOUNDARY_LOSS_WEIGHT}"
+echo "config: RATIO=${RATIO} COMP_LR=${COMP_LR} DRIP_TEMP=${DRIP_TEMP} DIM=${DRIP_TF_DIM} LAYERS=${DRIP_TF_LAYERS} HEADS=${DRIP_TF_HEADS} MLP_RATIO=${DRIP_TF_MLP_RATIO} STRUCT_PRIOR=${DRIP_TF_STRUCT_PRIOR} POOL=${DRIP_TF_POOL_MODE} TRAIN_SEL=${DRIP_TF_TRAIN_SELECTION} SCALE_INIT=${DRIP_TF_STRUCT_SCALE_INIT} BLW=${BOUNDARY_LOSS_WEIGHT}"
 echo "resume from: $(ls -d "$output_dir"/checkpoint-* 2>/dev/null | sort -V | tail -1 || true)"
 
 args=(
@@ -110,6 +118,10 @@ args=(
     --drip_tf_layers "${DRIP_TF_LAYERS}"
     --drip_tf_heads "${DRIP_TF_HEADS}"
     --drip_tf_mlp_ratio "${DRIP_TF_MLP_RATIO}"
+    --drip_tf_struct_prior "${DRIP_TF_STRUCT_PRIOR}"
+    --drip_tf_pool_mode "${DRIP_TF_POOL_MODE}"
+    --drip_tf_train_selection "${DRIP_TF_TRAIN_SELECTION}"
+    --drip_tf_struct_scale_init "${DRIP_TF_STRUCT_SCALE_INIT}"
     --boundary_loss_weight "${BOUNDARY_LOSS_WEIGHT}"
 )
 [ -n "${MAX_STEPS:-}" ] && args+=(--max_steps "${MAX_STEPS}")

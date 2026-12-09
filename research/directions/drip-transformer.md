@@ -8,10 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 13.06
+spent_gpu_hours: 13.55
 max_jobs_in_flight: 6
 jobs:
-- 8960699
 - 8960700
 - 8960701
 - 8960702
@@ -34,7 +33,8 @@ jobs_archived:
 - 8960543
 - 8960544
 - 8960545
-last_wake: 2026-12-09 10:05
+- 8960699
+last_wake: 2026-12-09 10:25
 next_id: 6
 backend: null
 model: null
@@ -161,3 +161,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 07:45  e003 8946236 (e003_4x_s3) TIMEOUT exit=0:0 (4.01 GPU-h, step 483/488, checkpoint-480 saved, 87.64 s/step, RNG resume verified & steps 321-323 bit-exact, med grad_norm 0.418, max 2.280, steps 431-480 lm_loss 0.9433 vs MLP 0.9197, rate 0.2500, bl 0.00280, bp/lora grad 0.296/0.347; figures/loss_curves.png updated); waiting on 8946237 (8 steps left)
 2026-12-09 09:50  e003 done (8946237 COMPLETED 0.215 GPU-h, 12.24 GPU-h total, step 488/488, RNG resume & root weights verified, last-50 lm_loss 0.9484 vs MLP 0.9242 [+0.0242], rate 0.2501, bl 0.00280, head_weight_norm 0.0114; figures/loss_curves.png finalized); e004 submitted 8960541,8960542,8960543,8960544,8960545 @ 4ed965a (64-image boundary probe + eval smoke gating topk & two_tailed MMBench + DocVQA gate evals, est ~4.65 GPU-h)
 2026-12-09 10:05  e004 failed (8960541 FAILED in 37s / 0.01 GPU-h: probe_drip_transformer.py checked type().__name__ == 'PeftModel' instead of isinstance(..., PeftModel) for PeftModelForCausalLM; 8960542-8960545 CANCELLED at 0.00 GPU-h via afterok gate); fixed in d854a61 (Tier-1 unit test PASS); e005 submitted 8960699,8960700,8960701,8960702,8960703 @ d854a61 (probe+eval-smoke gate + topk/two_tailed MMBench & DocVQA gate evals, est ~4.60 GPU-h)
+2026-12-09 10:25  e005 8960699 (e005_probe) done PASS (0.01 GPU-h, 45s; both topk & two_tailed eval-smoke PASS with exact 3905->976 tok; probe revealed severe collapse prob_std=0.0019 / logit_std=0.010 & inverted detail sign pearson_r=-0.45/-0.30, topk lift 0.32x/0.41x vs 2-tail 1.52x/0.93x vs MLP-DRIP 2.86x/2.26x; caught b64[:128] dedup bug n=1/6; figures/boundary_maps.png saved); waiting on 8960700,8960701 (MMBench running ~55%) and 8960702,8960703 (DocVQA pending)

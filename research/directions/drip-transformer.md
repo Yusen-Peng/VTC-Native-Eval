@@ -8,13 +8,12 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 13.55
+spent_gpu_hours: 13.99
 max_jobs_in_flight: 6
 jobs:
-- 8960700
-- 8960701
 - 8960702
 - 8960703
+- 8961274
 jobs_archived:
 - 8945058
 - 8945059
@@ -34,8 +33,10 @@ jobs_archived:
 - 8960544
 - 8960545
 - 8960699
-last_wake: 2026-12-09 10:25
-next_id: 6
+- 8960700
+- 8960701
+last_wake: 2026-12-09 10:50
+next_id: 7
 backend: null
 model: null
 effort: null
@@ -162,3 +163,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 09:50  e003 done (8946237 COMPLETED 0.215 GPU-h, 12.24 GPU-h total, step 488/488, RNG resume & root weights verified, last-50 lm_loss 0.9484 vs MLP 0.9242 [+0.0242], rate 0.2501, bl 0.00280, head_weight_norm 0.0114; figures/loss_curves.png finalized); e004 submitted 8960541,8960542,8960543,8960544,8960545 @ 4ed965a (64-image boundary probe + eval smoke gating topk & two_tailed MMBench + DocVQA gate evals, est ~4.65 GPU-h)
 2026-12-09 10:05  e004 failed (8960541 FAILED in 37s / 0.01 GPU-h: probe_drip_transformer.py checked type().__name__ == 'PeftModel' instead of isinstance(..., PeftModel) for PeftModelForCausalLM; 8960542-8960545 CANCELLED at 0.00 GPU-h via afterok gate); fixed in d854a61 (Tier-1 unit test PASS); e005 submitted 8960699,8960700,8960701,8960702,8960703 @ d854a61 (probe+eval-smoke gate + topk/two_tailed MMBench & DocVQA gate evals, est ~4.60 GPU-h)
 2026-12-09 10:25  e005 8960699 (e005_probe) done PASS (0.01 GPU-h, 45s; both topk & two_tailed eval-smoke PASS with exact 3905->976 tok; probe revealed severe collapse prob_std=0.0019 / logit_std=0.010 & inverted detail sign pearson_r=-0.45/-0.30, topk lift 0.32x/0.41x vs 2-tail 1.52x/0.93x vs MLP-DRIP 2.86x/2.26x; caught b64[:128] dedup bug n=1/6; figures/boundary_maps.png saved); waiting on 8960700,8960701 (MMBench running ~55%) and 8960702,8960703 (DocVQA pending)
+2026-12-09 10:50  e005 8960700,8960701 (MMBench_DEV_EN, n=4329) done (0.45+0.47 GPU-h; topk 51.20% [ocr 30.77%], two_tailed 61.60% [ocr 51.28%] vs MLP-DRIP 68.47% / Random+SFT 67.78% — confirms anti-detail collapse & locks in Branch B); e006 submitted 8961274 @ 6437e19 (.sha/6437e19, debug-nextgen ~0.05 GPU-h: md5-fixed 32+32 probe + structural baselines + real NEO-2B LM-grad sign test + 0-shot DocVQA NLL); waiting on 8960702,8960703,8961274

@@ -8,14 +8,14 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 13.05
+spent_gpu_hours: 13.06
 max_jobs_in_flight: 6
 jobs:
-- 8960541
-- 8960542
-- 8960543
-- 8960544
-- 8960545
+- 8960699
+- 8960700
+- 8960701
+- 8960702
+- 8960703
 jobs_archived:
 - 8945058
 - 8945059
@@ -29,8 +29,13 @@ jobs_archived:
 - 8946235
 - 8946236
 - 8946237
-last_wake: 2026-12-09 09:50
-next_id: 5
+- 8960541
+- 8960542
+- 8960543
+- 8960544
+- 8960545
+last_wake: 2026-12-09 10:05
+next_id: 6
 backend: null
 model: null
 effort: null
@@ -155,3 +160,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 01:44  e003 8946235 (e003_4x_s2) TIMEOUT exit=0:0 (4.01 GPU-h, step 327/488, checkpoint-320 saved, 85.90 s/step, RNG resume verified & steps 161-164 bit-exact, med grad_norm 0.471, max 2.224, steps 261-320 lm_loss 0.9463 vs MLP 0.9219, rate 0.2502, bl 0.00283, bp/lora grad 0.344/0.344; figures/loss_curves.png updated); waiting on 8946236,8946237
 2026-12-09 07:45  e003 8946236 (e003_4x_s3) TIMEOUT exit=0:0 (4.01 GPU-h, step 483/488, checkpoint-480 saved, 87.64 s/step, RNG resume verified & steps 321-323 bit-exact, med grad_norm 0.418, max 2.280, steps 431-480 lm_loss 0.9433 vs MLP 0.9197, rate 0.2500, bl 0.00280, bp/lora grad 0.296/0.347; figures/loss_curves.png updated); waiting on 8946237 (8 steps left)
 2026-12-09 09:50  e003 done (8946237 COMPLETED 0.215 GPU-h, 12.24 GPU-h total, step 488/488, RNG resume & root weights verified, last-50 lm_loss 0.9484 vs MLP 0.9242 [+0.0242], rate 0.2501, bl 0.00280, head_weight_norm 0.0114; figures/loss_curves.png finalized); e004 submitted 8960541,8960542,8960543,8960544,8960545 @ 4ed965a (64-image boundary probe + eval smoke gating topk & two_tailed MMBench + DocVQA gate evals, est ~4.65 GPU-h)
+2026-12-09 10:05  e004 failed (8960541 FAILED in 37s / 0.01 GPU-h: probe_drip_transformer.py checked type().__name__ == 'PeftModel' instead of isinstance(..., PeftModel) for PeftModelForCausalLM; 8960542-8960545 CANCELLED at 0.00 GPU-h via afterok gate); fixed in d854a61 (Tier-1 unit test PASS); e005 submitted 8960699,8960700,8960701,8960702,8960703 @ d854a61 (probe+eval-smoke gate + topk/two_tailed MMBench & DocVQA gate evals, est ~4.60 GPU-h)

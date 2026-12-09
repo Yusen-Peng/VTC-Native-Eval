@@ -622,9 +622,23 @@ def run_full_probe(args):
         plot_boundary_maps(vis_samples, summary, args.out_png)
         print(f"[probe] saved figure to {args.out_png}", flush=True)
 
+    result = {
+        "ratio": args.ratio,
+        "driptf_ckpt": args.driptf_ckpt,
+        "mlp_ckpt": args.mlp_ckpt,
+        "elapsed_sec": round(time.time() - t0, 2),
+        "summary": summary,
+        "eval_smoke": {},
+    }
+    if args.out_json:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out_json)), exist_ok=True)
+        with open(args.out_json, "w") as f:
+            json.dump(result, f, indent=2)
+
     eval_smoke_results = {}
     if args.eval_smoke:
         assert first_docvqa_sample is not None
+        from peft import PeftModel
         from vlmeval.config import supported_VLM
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -643,7 +657,7 @@ def run_full_probe(args):
                 comp = vlm.model.compressor
                 actual_mode = comp.boundary_predictor.inference_mode
                 assert actual_mode == expected_mode, f"Expected mode {expected_mode}, got {actual_mode}"
-                assert type(vlm.model.language_model).__name__ == "PeftModel", (
+                assert isinstance(vlm.model.language_model, PeftModel), (
                     f"Expected PeftModel LoRA, got {type(vlm.model.language_model)}"
                 )
 
@@ -675,14 +689,8 @@ def run_full_probe(args):
                 del vlm
                 torch.cuda.empty_cache()
 
-    result = {
-        "ratio": args.ratio,
-        "driptf_ckpt": args.driptf_ckpt,
-        "mlp_ckpt": args.mlp_ckpt,
-        "elapsed_sec": round(time.time() - t0, 2),
-        "summary": summary,
-        "eval_smoke": eval_smoke_results,
-    }
+    result["elapsed_sec"] = round(time.time() - t0, 2)
+    result["eval_smoke"] = eval_smoke_results
 
     if args.out_json:
         os.makedirs(os.path.dirname(os.path.abspath(args.out_json)), exist_ok=True)

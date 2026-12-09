@@ -8,10 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 0.81
+spent_gpu_hours: 4.82
 max_jobs_in_flight: 6
 jobs:
-- 8946234
 - 8946235
 - 8946236
 - 8946237
@@ -24,7 +23,8 @@ jobs_archived:
 - 8945705
 - 8945706
 - 8945707
-last_wake: 2026-12-08 13:26
+- 8946234
+last_wake: 2026-12-08 21:06
 next_id: 4
 backend: null
 model: null
@@ -146,3 +146,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-08 12:56  e001 failed (8945059/60/61 bit-identical resume 0.0 diff & 88.05 s/step PASS, but cumsum diff_downsample caused grad_norm 424-7430 / LoRA starvation 0.000155 / rate runaway 0.249->0.572; 8945273 NEO grad PASS then flops.py sys.path fail); e002 submitted 8945705,8945706,8945707 @ 4fbb11d (sym_merge_downsample + probs STE + flops.py sys.path fix, Tier-1 PASS)
 2026-12-08 13:02  e002 8945705 (e002_probe) done PASS (real NEO BP grad 3.18; 2048^2 4x 2.740 TFLOPs [+0.000 vs MLP-DRIP] & 122.40 ms [+2.34 ms]); waiting on smoke jobs 8945706,8945707 (step 5/10 healthy: grad_norm 1.0-1.6, lora_grad 0.67-0.96, rate 0.240-0.249)
 2026-12-08 13:26  e002 done PASS (8945706/707: 87.49 s/step, grad_norm 0.66-1.90, lora_grad mean 0.62, rate 0.211-0.300, RNG resume & root weights PASS, 0.39 GPU-h total); e003 submitted 8946234,8946235,8946236,8946237 @ 4fbb11d (4x full 488-step training on nextgen, 4 x 4h chain, est ~12.5 GPU-h)
+2026-12-08 21:06  e003 8946234 (e003_4x_s1) TIMEOUT exit=0:0 (4.01 GPU-h, step 165/488, checkpoint-160 saved, 86.65 s/step, med grad_norm 0.551, max 2.302, steps 111-160 lm_loss 0.9662 vs MLP 0.9430, rate 0.2492, bl 0.00289, lora_grad 0.340; figures/loss_curves.png updated); waiting on 8946235,8946236,8946237

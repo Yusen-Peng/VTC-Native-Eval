@@ -133,18 +133,18 @@ class BoundaryPredictor(nn.Module):
 
         if k > 1:
             # Naive Top-K
-            # topk_idx = boundary_probs[:, :-1].topk(k=k - 1, dim=-1).indices
-            # hard_boundaries.scatter_(1, topk_idx, 1.0)
+            topk_idx = boundary_probs[:, :-1].topk(k=k - 1, dim=-1).indices
+            hard_boundaries.scatter_(1, topk_idx, 1.0)
 
-            # Two-tailed Top-K
-            n = k - 1
-            # high-probability boundaries
-            n_high = round(n * 0.5)
-            n_low = n - n_high
-            high_idx = boundary_probs[:, :-1].topk(k=n_high, dim=-1, largest=True).indices
-            low_idx = boundary_probs[:, :-1].topk(k=n_low, dim=-1, largest=False).indices
-            hard_boundaries.scatter_(1, high_idx, 1.0)
-            hard_boundaries.scatter_(1, low_idx, 1.0)
+            # # Two-tailed Top-K
+            # n = k - 1
+            # # high-probability boundaries
+            # n_high = round(n * 0.5)
+            # n_low = n - n_high
+            # high_idx = boundary_probs[:, :-1].topk(k=n_high, dim=-1, largest=True).indices
+            # low_idx = boundary_probs[:, :-1].topk(k=n_low, dim=-1, largest=False).indices
+            # hard_boundaries.scatter_(1, high_idx, 1.0)
+            # hard_boundaries.scatter_(1, low_idx, 1.0)
 
         hard_boundaries[:, -1] = 1.0
         return boundary_probs, hard_boundaries

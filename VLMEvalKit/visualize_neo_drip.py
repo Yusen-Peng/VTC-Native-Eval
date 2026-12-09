@@ -20,8 +20,12 @@ MODEL_BASE = "Paranioar/NEO1_0-9B-SFT"
 
 
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x/drip.bin"
-DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_Prune/checkpoint-30/drip_prune.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x/drip.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_Prune/drip_prune.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_Transformer_SMOKE/checkpoint-20/drip_transformer.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_ratio4/checkpoint-390/drip.bin"
+DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_ratio4_earlystop/checkpoint-20/drip.bin"
+
 COMPRESSION_RATIO = 0.5
 
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_4x/drip.bin"
@@ -49,7 +53,14 @@ IMAGE_EXTENSIONS = (
 def build_neo_drip(model_base=MODEL_BASE, drip_weight_path=DRIP_WEIGHT_PATH, compression_ratio=COMPRESSION_RATIO):
     print(f"Loading NEO model: {model_base}")
     config = NEOChatConfig.from_pretrained(model_base)
-    config.vision_config.vtc_method = "drip"
+
+    if "drip_prune" in drip_weight_path:
+        config.vision_config.vtc_method = "drip_prune"
+    elif "drip_transformer" in drip_weight_path:
+        config.vision_config.vtc_method = "drip_transformer"
+    else:
+        config.vision_config.vtc_method = "drip"
+
     config.vision_config.compression_ratio = compression_ratio
     config.vision_config.drip_path = None
 
@@ -63,7 +74,11 @@ def build_neo_drip(model_base=MODEL_BASE, drip_weight_path=DRIP_WEIGHT_PATH, com
 
     # Load DRIP after Hugging Face finishes model initialization.
     print(f"Loading DRIP checkpoint: {drip_weight_path}")
-    model.compressor.load_drip_weights(drip_weight_path)
+    if "drip_transformer" in drip_weight_path:
+        model.compressor.load_drip_transformer_weights(drip_weight_path)
+    else:   
+        model.compressor.load_drip_weights(drip_weight_path)
+    
     model.eval()
     print("NEO + DRIP ready!")
     return model
@@ -255,14 +270,6 @@ def visualize_neo_soft_probs(
             vmin=0.0,
             vmax=1.0,
         )
-        # vmin = np.percentile(soft_mask, 1)
-        # vmax = np.percentile(soft_mask, 99)
-        # im = ax.imshow(
-        #     soft_mask,
-        #     cmap="viridis",
-        #     vmin=vmin,
-        #     vmax=vmax if vmax > vmin else vmin + 1e-6,
-        # )
 
         grid_h, grid_w = soft_mask.shape
 

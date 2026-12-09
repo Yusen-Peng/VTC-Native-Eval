@@ -21,6 +21,7 @@ class DRIPCompressor(BaseVTCCompressor):
         self.hidden_size = hidden_size
         self.intermediate_size = intermediate_size
         self.temperature = temperature
+        print(f"🥶🥶🥶 hidden_size: {hidden_size}, intermediate_size: {intermediate_size}", flush=True)
 
         self.boundary_predictor = BoundaryPredictor(
             d_model=hidden_size,

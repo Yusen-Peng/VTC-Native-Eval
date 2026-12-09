@@ -159,14 +159,16 @@ class NEOVisionEmbeddings(nn.Module):
         self.compression_ratio = getattr(config, "compression_ratio", 1.0)
 
         compressor_kwargs = {}
-        if self.vtc_method in ["drip", "drip_prune"]:
+        if self.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
             # NOTE: we can tune some hyperparameters (e.g., temperature) for DRIP
             compressor_kwargs = {
                 "hidden_size": self.llm_embed_dim,
-                "intermediate_size": getattr(config, "drip_intermediate_size", self.llm_embed_dim * 2),
+                # "intermediate_size": getattr(config, "drip_intermediate_size", self.llm_embed_dim * 2),
+                "intermediate_size": getattr(config, "drip_intermediate_size", self.llm_embed_dim * 4),
                 "temperature": getattr(config, "drip_temperature", 0.1),
                 "drip_path": getattr(config, "drip_path", None),
             }
+            print(f"💜💜💜 hidden_size: {compressor_kwargs['hidden_size']}, intermediate_size: {compressor_kwargs['intermediate_size']}", flush=True)
         elif self.vtc_method == "perceiver":
             compressor_kwargs = {
                 "hidden_size": self.llm_embed_dim,
@@ -231,7 +233,7 @@ class NEOVisionEmbeddings(nn.Module):
             else:
                 patches_per_img, kept_idx = self.compressor.forward_with_indices(patches_per_img)
 
-            if self.training and self.vtc_method in ["drip", "drip_prune"]:
+            if self.training and self.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
                 boundary_losses.append(self.compressor.last_boundary_loss)
 
             patches_per_img = patches_per_img.reshape(-1, patches_per_img.shape[-1])

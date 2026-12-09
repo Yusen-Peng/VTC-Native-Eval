@@ -18,7 +18,7 @@ sys.path.insert(0, PROJECT_ROOT)
 from VLMEvalKit.vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
 
 # VTC methods with learned compressor weights: trained alongside the LoRA, saved as <vtc_method>.bin
-TRAINABLE_VTC_METHODS = ("drip", "drip_prune", "perceiver")
+TRAINABLE_VTC_METHODS = ("drip", "drip_prune", "drip_transformer", "perceiver")
 
 
 LLM_TRAINABLE_VTC_METHODS = ("llm_drip")
@@ -149,7 +149,7 @@ class LoRATrainer(Trainer):
         )
 
         # Log DRIP boundary regularization.
-        if self.model.training and getattr(self.model, "vtc_method", None) in ["drip", "drip_prune"]:
+        if self.model.training and getattr(self.model, "vtc_method", None) in ["drip", "drip_prune", "drip_transformer"]:
             boundary_loss = self.model.vision_model.embeddings.last_boundary_loss
 
             if boundary_loss is not None:

@@ -29,7 +29,7 @@ def build_model(model_args, data_args, tokenizer):
     config.vision_config.drip_temperature = model_args.drip_temperature
     config.vision_config.perceiver_queries = model_args.perceiver_queries
     print(f"🤟🏻🤟🏻🤟🏻 [NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)
-    if config.vision_config.vtc_method in ["drip", "drip_prune"]:
+    if config.vision_config.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
         print(f"🐥🐥🐥 [NEO VTC] drip_temperature={config.vision_config.drip_temperature}", flush=True)
     
     # LLM-stage token compression
@@ -60,7 +60,7 @@ def build_model(model_args, data_args, tokenizer):
             # warm start (a resumed run re-loads its checkpoint's perceiver.bin on top of this)
             model.compressor.load_perceiver_weights(init_from)
 
-    if config.vision_config.vtc_method in ["drip", "drip_prune"]:
+    if config.vision_config.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
         # verify actual DRIP temperature
         print("🔥🔥🔥 [NEO VTC] Actual DRIP temperature:", model.vision_model.embeddings.compressor.temperature, flush=True)
 

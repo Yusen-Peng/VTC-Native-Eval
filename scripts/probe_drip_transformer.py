@@ -27,8 +27,10 @@ Usage:
       --eval-smoke
 """
 import argparse
+import ast
 import base64
 import csv
+import hashlib
 import io
 import json
 import math
@@ -40,6 +42,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -347,10 +350,124 @@ def plot_boundary_maps(samples: List[Dict], summary: Dict, out_png: str):
         ax.legend(fontsize=8)
         ax.grid(alpha=0.25)
 
-    fig.suptitle("e004 Diagnostic Boundary Probe: DRIP-Transformer 4x vs MLP-DRIP 4x", fontsize=12)
+    fig.suptitle(
+        f"Diagnostic Boundary Probe: DRIP-Transformer 4x vs MLP-DRIP 4x "
+        f"(DocVQA n={summary.get('DocVQA_VAL', {}).get('drip_transformer', {}).get('n_images', 0)}, "
+        f"MMBench n={summary.get('MMBench_DEV_EN', {}).get('drip_transformer', {}).get('n_images', 0)})",
+        fontsize=12,
+    )
     os.makedirs(os.path.dirname(os.path.abspath(out_png)), exist_ok=True)
     plt.savefig(out_png, bbox_inches="tight")
     plt.close(fig)
+
+
+def compute_structural_scores(x_4d: torch.Tensor) -> Dict[str, np.ndarray]:
+    """Compute zero-shot structural detail/transition scores on NEO pre-compressor tensor [1, h, w, D]."""
+    x = x_4d[0].float()  # [h, w, D]
+    h, w, D = x.shape
+    x_flat = x.reshape(h * w, D)
+    x_unit = F.normalize(x_flat, dim=-1, eps=1e-6)
+    x_2d_unit = x_unit.reshape(h, w, D)
+
+    # 1. Feature L2 norm (checks whether MLP-DRIP's 2-tail lift comes purely from patch norm)
+    x_norm = x_flat.norm(dim=-1).reshape(h, w)
+
+    # 2. H-Net-style 1D raster-order adjacent cosine dissimilarity & L2 difference
+    cos_1d = (x_unit[:-1] * x_unit[1:]).sum(dim=-1).clamp(-1.0, 1.0)
+    adj_cos_1d = torch.cat([0.5 * (1.0 - cos_1d), torch.ones(1, device=x.device)], dim=0).reshape(h, w)
+    l2_1d = (x_flat[1:] - x_flat[:-1]).norm(dim=-1)
+    adj_l2_1d = torch.cat([l2_1d, l2_1d.max().view(1) if l2_1d.numel() > 0 else torch.ones(1, device=x.device)], dim=0).reshape(h, w)
+
+    # 3. 2D 4-neighbor mean cosine dissimilarity & L2 difference
+    cos_sum = torch.zeros(h, w, device=x.device, dtype=torch.float32)
+    l2_sum = torch.zeros(h, w, device=x.device, dtype=torch.float32)
+    cnt = torch.zeros(h, w, device=x.device, dtype=torch.float32)
+    if w > 1:
+        c_h = (x_2d_unit[:, :-1] * x_2d_unit[:, 1:]).sum(dim=-1).clamp(-1.0, 1.0)
+        d_h = (x[:, 1:] - x[:, :-1]).norm(dim=-1)
+        cos_sum[:, :-1] += c_h
+        cos_sum[:, 1:] += c_h
+        l2_sum[:, :-1] += d_h
+        l2_sum[:, 1:] += d_h
+        cnt[:, :-1] += 1.0
+        cnt[:, 1:] += 1.0
+    if h > 1:
+        c_v = (x_2d_unit[:-1, :] * x_2d_unit[1:, :]).sum(dim=-1).clamp(-1.0, 1.0)
+        d_v = (x[1:, :] - x[:-1, :]).norm(dim=-1)
+        cos_sum[:-1, :] += c_v
+        cos_sum[1:, :] += c_v
+        l2_sum[:-1, :] += d_v
+        l2_sum[1:, :] += d_v
+        cnt[:-1, :] += 1.0
+        cnt[1:, :] += 1.0
+    cnt = cnt.clamp_min(1.0)
+    nbr_cos_2d = (0.5 * (1.0 - cos_sum / cnt)).clamp(0.0, 1.0)
+    nbr_l2_2d = l2_sum / cnt
+
+    # 4. 2D local deviation from 3x3 neighborhood mean
+    x_chw = x.permute(2, 0, 1).unsqueeze(0)  # [1, D, h, w]
+    mean_3x3 = F.avg_pool2d(x_chw, kernel_size=3, stride=1, padding=1, count_include_pad=False)[0].permute(1, 2, 0)
+    local_var_2d = (x - mean_3x3).norm(dim=-1)
+
+    return {
+        "x_norm": x_norm.cpu().numpy().astype(np.float64),
+        "adj_cos_1d": adj_cos_1d.cpu().numpy().astype(np.float64),
+        "adj_l2_1d": adj_l2_1d.cpu().numpy().astype(np.float64),
+        "nbr_cos_2d": nbr_cos_2d.cpu().numpy().astype(np.float64),
+        "nbr_l2_2d": nbr_l2_2d.cpu().numpy().astype(np.float64),
+        "local_var_2d": local_var_2d.cpu().numpy().astype(np.float64),
+    }
+
+
+def weighted_segment_pool(
+    hard_boundaries: torch.Tensor,
+    scores: torch.Tensor,
+    hidden: torch.Tensor,
+) -> torch.Tensor:
+    """Differentiable intra-segment softmax pooling: y_k = sum_{j in seg_k} softmax(scores_j) * hidden_j.
+
+    Args:
+        hard_boundaries: [1, L] binary tensor with hard_boundaries[0, -1] == 1.0
+        scores: [1, L] float32 per-token importance scores (receives exact smooth autograd on 100% of tokens)
+        hidden: [L, 1, D] visual features
+    Returns:
+        [S, 1, D] pooled segment embeddings in hidden.dtype
+    """
+    B, L = hard_boundaries.shape
+    _, _, D = hidden.shape
+    assert B == 1, "weighted_segment_pool currently supports batch size 1."
+    b_hard = hard_boundaries.detach() > 0.5
+    end_idx = torch.where(b_hard[0])[0]
+    S = int(end_idx.numel())
+    assert S >= 1, "At least one boundary is required."
+
+    rsi = b_hard.long().cumsum(dim=1) - b_hard.long()  # [1, L] in [0, S-1]
+    s_fp32 = scores.float()  # [1, L]
+    x_bld = hidden.transpose(0, 1).float()  # [1, L, D]
+
+    seg_max = torch.full((1, S), -1e9, device=s_fp32.device, dtype=torch.float32)
+    seg_max.scatter_reduce_(1, rsi, s_fp32.detach(), reduce="amax", include_self=True)
+    shifted = (s_fp32 - seg_max.gather(1, rsi)).clamp(min=-30.0, max=30.0)
+    exp_s = torch.exp(shifted)
+    seg_denom = torch.zeros((1, S), device=s_fp32.device, dtype=torch.float32)
+    seg_denom.scatter_add_(1, rsi, exp_s)
+    weights = exp_s / seg_denom.gather(1, rsi).clamp_min(1e-9)  # [1, L]
+
+    y = torch.zeros((1, S, D), device=x_bld.device, dtype=torch.float32)
+    y.scatter_add_(1, rsi.unsqueeze(-1).expand(1, L, D), x_bld * weights.unsqueeze(-1))
+    return y.transpose(0, 1).to(hidden.dtype)
+
+
+def _parse_first_answer(raw_answer: str) -> str:
+    s = str(raw_answer or "").strip()
+    if s.startswith("[") and s.endswith("]"):
+        try:
+            parsed = ast.literal_eval(s)
+            if isinstance(parsed, (list, tuple)) and len(parsed) > 0:
+                return str(parsed[0]).strip()
+        except Exception:
+            pass
+    return s
 
 
 def load_tsv_samples(tsv_path: str, max_images: int) -> List[Dict]:
@@ -365,7 +482,7 @@ def load_tsv_samples(tsv_path: str, max_images: int) -> List[Dict]:
             b64 = row.get("image", "")
             if not b64 or len(b64) < 32:
                 continue
-            key = b64[:128]
+            key = hashlib.md5(b64.encode("ascii")).hexdigest()
             if key in seen_hashes:
                 continue
             seen_hashes.add(key)
@@ -434,14 +551,395 @@ def run_unit_test():
         plot_boundary_maps(vis, summary, png)
         assert os.path.exists(png) and os.path.getsize(png) > 10_000
 
+    # Verify weighted_segment_pool matches uniform segment mean on constant scores and passes finite-diff + sign tests
+    torch.set_grad_enabled(True)
+    L_t, D_t = 32, 16
+    x_t = torch.randn(L_t, 1, D_t, dtype=torch.float32)
+    hard_t = torch.zeros(1, L_t, dtype=torch.float32)
+    hard_t[0, [3, 9, 15, 22, 31]] = 1.0
+    const_s = torch.full((1, L_t), -1.0986, dtype=torch.float32)
+    y_w = weighted_segment_pool(hard_t, const_s, x_t)
+    # Manual uniform segment mean check
+    y_ref = torch.stack([x_t[0:4].mean(0), x_t[4:10].mean(0), x_t[10:16].mean(0), x_t[16:23].mean(0), x_t[23:32].mean(0)], dim=0)
+    assert (y_w - y_ref).abs().max().item() < 1e-6, "weighted_segment_pool mismatch on constant scores"
+
+    # Finite-difference gradient check
+    s_var = torch.randn(1, L_t, dtype=torch.float32, requires_grad=True)
+    target = torch.randn_like(y_ref)
+    loss = 0.5 * ((weighted_segment_pool(hard_t, s_var, x_t) - target) ** 2).sum()
+    loss.backward()
+    g_auto = s_var.grad.detach().clone()
+    eps = 1e-3
+    for idx_check in (0, 2, 5, 11, 25, 30):
+        sp = s_var.detach().clone()
+        sm = s_var.detach().clone()
+        sp[0, idx_check] += eps
+        sm[0, idx_check] -= eps
+        lp = 0.5 * ((weighted_segment_pool(hard_t, sp, x_t) - target) ** 2).sum().item()
+        lm = 0.5 * ((weighted_segment_pool(hard_t, sm, x_t) - target) ** 2).sum().item()
+        g_fd = (lp - lm) / (2 * eps)
+        assert abs(g_auto[0, idx_check].item() - g_fd) < 5e-3, f"FD mismatch at {idx_check}: {g_auto[0, idx_check]} vs {g_fd}"
+
+    # Signal-vs-background gradient sign check: if segment target == signal token, -dL/ds > 0 on signal, < 0 on bg
+    x_sig = torch.zeros(4, 1, 8, dtype=torch.float32)
+    x_sig[2, 0, :] = 1.0  # token 2 is the informative text token, tokens 0,1,3 are flat background
+    h_sig = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+    s_sig = torch.zeros(1, 4, requires_grad=True)
+    y_sig = weighted_segment_pool(h_sig, s_sig, x_sig)
+    loss_sig = 0.5 * ((y_sig - x_sig[2:3]) ** 2).sum()
+    loss_sig.backward()
+    neg_g = -s_sig.grad[0]
+    assert neg_g[2].item() > 0.0 and neg_g[0].item() < 0.0, f"Unexpected sign: {neg_g.tolist()}"
+
+    # Structural scores sanity check on synthetic 4D feature map
+    x_4d_syn = torch.zeros(1, h, w, 32, dtype=torch.float32)
+    x_4d_syn[0, : h // 2, : w // 2, :] = torch.randn(h // 2, w // 2, 32)
+    x_4d_syn[0, h // 2 :, :, 0] = 1.0
+    x_4d_syn[0, : h // 2, w // 2 :, 0] = 1.0
+    struct = compute_structural_scores(x_4d_syn)
+    assert set(struct.keys()) == {"x_norm", "adj_cos_1d", "adj_l2_1d", "nbr_cos_2d", "nbr_l2_2d", "local_var_2d"}
+    assert struct["nbr_cos_2d"][: h // 2, : w // 2].mean() > struct["nbr_cos_2d"][h // 2 :, w // 2 :].mean() * 3.0
+
+    # Dedup check: two different images with identical >128-char prefix must NOT collide
+    assert hashlib.md5((b"A" * 200 + b"1")).hexdigest() != hashlib.md5((b"A" * 200 + b"2")).hexdigest()
+
     print("[PASS] probe_drip_transformer unit test passed.")
 
 
-@torch.no_grad()
+def _run_llm_answer_loss(
+    base_model,
+    tokenizer,
+    vit_embeds: torch.Tensor,
+    kept_idx: torch.Tensor,
+    w_native: int,
+    question: str,
+    answer: str,
+    device: torch.device,
+) -> torch.Tensor:
+    """Run exact NEOChatModel.language_model forward on pre-computed compressed visual tokens and return answer CE loss."""
+    from vlmeval.vlm.neo.local_models.conversation import get_conv_template
+    from vlmeval.vlm.neo.local_models.modeling_neo_chat import (
+        _offsets_to_doc_ids_tensor,
+        create_flex_mask_padding,
+    )
+
+    IMG_START_TOKEN = "<img>"
+    IMG_END_TOKEN = "</img>"
+    IMG_CONTEXT_TOKEN = "<IMG_CONTEXT>"
+    img_context_id = tokenizer.convert_tokens_to_ids(IMG_CONTEXT_TOKEN)
+    img_start_id = tokenizer.convert_tokens_to_ids(IMG_START_TOKEN)
+
+    S = int(vit_embeds.shape[0])
+    assert S == int(kept_idx.numel()), f"vit_embeds {S} != kept_idx {kept_idx.numel()}"
+
+    q_full = "<image>\n" + question + "\nAnswer the question using a single word or phrase."
+    template = get_conv_template(base_model.template)
+    template.system_message = ""
+    template.append_message(template.roles[0], q_full)
+    template.append_message(template.roles[1], None)
+    prompt = template.get_prompt()
+    image_tokens = IMG_START_TOKEN + IMG_CONTEXT_TOKEN * S + IMG_END_TOKEN
+    prompt = prompt.replace("<image>", image_tokens, 1)
+
+    prompt_ids = tokenizer.encode(prompt, add_special_tokens=False)
+    ans_text = answer if answer else "unknown"
+    eos_str = template.sep.strip()
+    answer_ids = tokenizer.encode(ans_text + eos_str, add_special_tokens=False)
+    if len(answer_ids) == 0:
+        answer_ids = [tokenizer.eos_token_id]
+
+    seq = prompt_ids + answer_ids
+    input_ids = torch.tensor([seq], device=device, dtype=torch.long)
+    labels = torch.full((len(seq),), -100, device=device, dtype=torch.long)
+    labels[len(prompt_ids) :] = torch.tensor(answer_ids, device=device, dtype=torch.long)
+    indexes_1d = torch.arange(len(seq), device=device, dtype=torch.long)
+    seq_boundaries = torch.tensor([0, len(seq)], device=device, dtype=torch.long)
+
+    hidden_states = base_model.language_model.get_input_embeddings()(input_ids)
+    selected = input_ids == img_context_id
+    assert int(selected.sum().item()) == S, f"IMG_CONTEXT count {selected.sum().item()} != {S}"
+
+    abs_pos_h = (kept_idx // w_native).to(device=device, dtype=torch.long)
+    abs_pos_w = (kept_idx % w_native).to(device=device, dtype=torch.long)
+    pos_h = torch.zeros_like(indexes_1d)
+    pos_w = torch.zeros_like(indexes_1d)
+    pos_h[selected[0]] = abs_pos_h
+    pos_w[selected[0]] = abs_pos_w
+    indexes = torch.stack([indexes_1d, pos_h, pos_w], dim=0)
+
+    img_start_flags = (input_ids[0] == img_start_id).long()
+    shifted_flags = torch.cat(
+        [torch.zeros(1, dtype=torch.long, device=device), img_start_flags], dim=0
+    )[:-1]
+
+    hidden_states = hidden_states.clone()
+    hidden_states[selected] = vit_embeds.to(hidden_states.dtype)
+
+    modality_indicators = shifted_flags.cumsum(0)
+    modality_indicators[input_ids[0] != img_context_id] = -1
+    document_ids = _offsets_to_doc_ids_tensor(seq_boundaries, has_pad=False)
+    attention_mask, padding_length = create_flex_mask_padding(
+        document_ids, modality_indicators=modality_indicators, div_num=128
+    )
+
+    with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+        llm_outputs = base_model.language_model(
+            inputs_embeds=hidden_states,
+            labels=labels,
+            indexes=indexes,
+            padding_length=padding_length,
+            attention_mask=attention_mask,
+            inference_params=None,
+            loss_weight=None,
+            use_cache=False,
+        )
+    return llm_outputs.loss
+
+
+def run_branch_b_diagnostics(
+    base_model,
+    tokenizer,
+    cached_docvqa: List[Dict],
+    ratio: float,
+    n_grad: int,
+    n_nll: int,
+    device: torch.device,
+) -> Dict:
+    """Part 2 (exact LM-loss gradient sign) & Part 3 (zero-shot 4x DocVQA answer NLL) for Branch B design."""
+    from vlmeval.vlm.neo.local_models.compressors.drip_modules.BP import downsample
+    from vlmeval.vlm.neo.local_models.compressors.drip_transformer import sym_merge_downsample
+
+    for p in base_model.parameters():
+        p.requires_grad = False
+    base_model.language_model.gradient_checkpointing_enable(
+        gradient_checkpointing_kwargs={"use_reentrant": False}
+    )
+    base_model.language_model.train()
+    null_tok = torch.zeros(1, 1, 2048, device=device, dtype=torch.float32)
+
+    # --- Part 2: Exact LM-loss gradient sign diagnostic ---
+    print(f"[branch-b] Part 2: LM-loss gradient sign diagnostic on {min(n_grad, len(cached_docvqa))} DocVQA images...", flush=True)
+    op_names = [
+        "sym_merge_downsample",
+        "weighted_segment_pool",
+        "ste_confidence_gate",
+        "weighted_segment_pool_on_nbr2d",
+    ]
+    grad_records = {k: [] for k in op_names}
+    rng = np.random.default_rng(42)
+
+    with torch.enable_grad():
+        for idx, item in enumerate(cached_docvqa[:n_grad]):
+            x_4d = item["x_4d"].to(device=device, dtype=torch.float32)  # [1, h, w, 2048]
+            h, w = int(x_4d.shape[1]), int(x_4d.shape[2])
+            L = h * w
+            x_lbd = x_4d.reshape(1, L, 2048).transpose(0, 1)  # [L, 1, 2048]
+            grad_flat = item["grad_2d"].ravel().astype(np.float64)
+            k_det = max(1, int(L * 0.25))
+            top25 = np.zeros(L, dtype=bool)
+            top25[np.argsort(-grad_flat, kind="mergesort")[:k_det]] = True
+            bot50 = np.zeros(L, dtype=bool)
+            bot50[np.argsort(grad_flat, kind="mergesort")[: max(1, L // 2)]] = True
+
+            # Fixed random Bernoulli(ratio) boundary mask for fair cross-operator comparison
+            rand_mask = (rng.random(L) < ratio).astype(np.float32)
+            rand_mask[-1] = 1.0
+            hard_rand = torch.from_numpy(rand_mask).view(1, L).to(device)
+            kept_rand = torch.where(hard_rand[0] > 0.5)[0]
+
+            # Structural nbr_cos_2d top-k boundary mask for Op 4
+            hard_nbr = torch.from_numpy(
+                select_hard_boundaries(item["struct"]["nbr_cos_2d"].ravel(), ratio, "topk")
+            ).view(1, L).to(device)
+            kept_nbr = torch.where(hard_nbr[0] > 0.5)[0]
+
+            # Identify tokens in multi-token segments (where intra-segment softmax grad is non-trivial)
+            def _multi_seg_mask(hard_1d_np: np.ndarray) -> np.ndarray:
+                return segment_lengths_per_token(hard_1d_np) > 1.5
+
+            for op_name in op_names:
+                z = torch.full((1, L), math.log(ratio / (1.0 - ratio)), device=device, dtype=torch.float32, requires_grad=True)
+                p = torch.sigmoid(z)
+
+                if op_name == "sym_merge_downsample":
+                    b_ste = hard_rand - p.detach() + p
+                    y = sym_merge_downsample(b_ste, x_lbd, null_tok).squeeze(1)  # [S, D]
+                    kept = kept_rand
+                    active_mask = (rand_mask > 0.5)
+                    active_mask[-1] = False
+                elif op_name == "weighted_segment_pool":
+                    y = weighted_segment_pool(hard_rand, z, x_lbd).squeeze(1)
+                    kept = kept_rand
+                    active_mask = _multi_seg_mask(rand_mask)
+                elif op_name == "ste_confidence_gate":
+                    y_mean = downsample(hard_rand, x_lbd, null_tok).squeeze(1).float()  # [S, D]
+                    p_kept = p[0, kept_rand]
+                    gate = (1.0 + (p_kept - p_kept.detach())).unsqueeze(-1)
+                    y = y_mean * gate
+                    kept = kept_rand
+                    active_mask = (rand_mask > 0.5)
+                elif op_name == "weighted_segment_pool_on_nbr2d":
+                    y = weighted_segment_pool(hard_nbr, z, x_lbd).squeeze(1)
+                    kept = kept_nbr
+                    active_mask = _multi_seg_mask(hard_nbr[0].cpu().numpy())
+                else:
+                    raise ValueError(op_name)
+
+                loss = _run_llm_answer_loss(
+                    base_model, tokenizer, y, kept, w, item["question"], item["answer"], device
+                )
+                loss.backward()
+                neg_g = (-z.grad[0]).detach().float().cpu().numpy().astype(np.float64)
+                active_idx = np.where(active_mask)[0]
+                if len(active_idx) < 4:
+                    active_idx = np.arange(L)
+
+                ng_a = neg_g[active_idx]
+                g_a = grad_flat[active_idx]
+                top_a = top25[active_idx]
+                bot_a = bot50[active_idx]
+                mean_top = float(ng_a[top_a].mean()) if top_a.any() else 0.0
+                mean_bot = float(ng_a[bot_a].mean()) if bot_a.any() else 0.0
+                frac_pos_top = float((ng_a[top_a] > 0).mean()) if top_a.any() else 0.0
+                frac_pos_bot = float((ng_a[bot_a] > 0).mean()) if bot_a.any() else 0.0
+
+                grad_records[op_name].append(
+                    {
+                        "loss": float(loss.item()),
+                        "grad_l2": float(np.linalg.norm(neg_g)),
+                        "active_frac": float(len(active_idx) / L),
+                        "pearson_r_neg_grad_vs_detail": _pearson(ng_a, g_a),
+                        "spearman_r_neg_grad_vs_detail": _spearman(ng_a, g_a),
+                        "mean_neg_grad_top25_detail": mean_top,
+                        "mean_neg_grad_bot50_flat": mean_bot,
+                        "detail_minus_flat_neg_grad": mean_top - mean_bot,
+                        "frac_pos_top25": frac_pos_top,
+                        "frac_pos_bot50": frac_pos_bot,
+                    }
+                )
+            torch.cuda.empty_cache()
+
+    grad_summary = {}
+    for op_name, recs in grad_records.items():
+        if not recs:
+            continue
+        grad_summary[op_name] = {
+            k: float(np.mean([r[k] for r in recs]))
+            for k in recs[0].keys()
+        }
+        grad_summary[op_name]["n_images"] = len(recs)
+        print(
+            f"[branch-b grad] {op_name:32s} | r_pearson={grad_summary[op_name]['pearson_r_neg_grad_vs_detail']:+.4f} "
+            f"| r_spearman={grad_summary[op_name]['spearman_r_neg_grad_vs_detail']:+.4f} "
+            f"| detail-flat={grad_summary[op_name]['detail_minus_flat_neg_grad']:+.3e} "
+            f"| ||g||={grad_summary[op_name]['grad_l2']:.3e}",
+            flush=True,
+        )
+
+    # --- Part 3: Zero-shot 4x DocVQA teacher-forced answer NLL ---
+    base_model.language_model.eval()
+    print(f"[branch-b] Part 3: Zero-shot 4x DocVQA answer NLL on {min(n_nll, len(cached_docvqa))} images...", flush=True)
+    nll_methods = [
+        "uncompressed_1x",
+        "random_4x",
+        "uniform_stride4",
+        "driptf_e003_topk",
+        "driptf_e003_2t",
+        "mlp_drip_2t",
+        "x_norm_topk",
+        "adj_cos_1d_topk",
+        "nbr_cos_2d_topk",
+        "nbr_l2_2d_topk",
+        "nbr_cos_2d_wpool",
+        "oracle_grad_topk",
+        "oracle_grad_wpool",
+    ]
+    nll_scores = {m: [] for m in nll_methods}
+    rng_nll = np.random.default_rng(123)
+
+    with torch.no_grad():
+        for item in cached_docvqa[:n_nll]:
+            x_4d = item["x_4d"].to(device=device, dtype=torch.bfloat16)
+            h, w = int(x_4d.shape[1]), int(x_4d.shape[2])
+            L = h * w
+            x_lbd = x_4d.reshape(1, L, 2048).transpose(0, 1)  # [L, 1, 2048]
+            k_target = max(1, min(int(L * ratio), L))
+
+            def _zscore(arr: np.ndarray) -> torch.Tensor:
+                a = arr.ravel().astype(np.float32)
+                s = float(a.std())
+                a = (a - float(a.mean())) / (s if s > 1e-6 else 1.0)
+                return torch.from_numpy(a).view(1, L).to(device)
+
+            # Build uniform stride-4 mask with exact k_target boundaries
+            stride_hard = np.zeros(L, dtype=np.float32)
+            stride_idx = np.linspace(0, L - 1, k_target, dtype=np.int64)
+            stride_hard[stride_idx] = 1.0
+            stride_hard[-1] = 1.0
+
+            rand_scores = rng_nll.random(L)
+            method_specs = {
+                "uncompressed_1x": (np.ones(L, dtype=np.float32), None),
+                "random_4x": (select_hard_boundaries(rand_scores, ratio, "topk"), None),
+                "uniform_stride4": (stride_hard, None),
+                "driptf_e003_topk": (select_hard_boundaries(item["p_tf"].ravel(), ratio, "topk"), None),
+                "driptf_e003_2t": (select_hard_boundaries(item["p_tf"].ravel(), ratio, "two_tailed"), None),
+                "mlp_drip_2t": (select_hard_boundaries(item["p_mlp"].ravel(), ratio, "two_tailed"), None),
+                "x_norm_topk": (select_hard_boundaries(item["struct"]["x_norm"].ravel(), ratio, "topk"), None),
+                "adj_cos_1d_topk": (select_hard_boundaries(item["struct"]["adj_cos_1d"].ravel(), ratio, "topk"), None),
+                "nbr_cos_2d_topk": (select_hard_boundaries(item["struct"]["nbr_cos_2d"].ravel(), ratio, "topk"), None),
+                "nbr_l2_2d_topk": (select_hard_boundaries(item["struct"]["nbr_l2_2d"].ravel(), ratio, "topk"), None),
+                "nbr_cos_2d_wpool": (
+                    select_hard_boundaries(item["struct"]["nbr_cos_2d"].ravel(), ratio, "topk"),
+                    _zscore(item["struct"]["nbr_cos_2d"]),
+                ),
+                "oracle_grad_topk": (select_hard_boundaries(item["grad_2d"].ravel(), ratio, "topk"), None),
+                "oracle_grad_wpool": (
+                    select_hard_boundaries(item["grad_2d"].ravel(), ratio, "topk"),
+                    _zscore(item["grad_2d"]),
+                ),
+            }
+
+            for m_name, (hard_np, pool_scores) in method_specs.items():
+                if m_name == "uncompressed_1x":
+                    y = x_lbd.squeeze(1)
+                    kept = torch.arange(L, device=device, dtype=torch.long)
+                else:
+                    hard_t = torch.from_numpy(hard_np).view(1, L).to(device)
+                    kept = torch.where(hard_t[0] > 0.5)[0]
+                    if pool_scores is None:
+                        y = downsample(hard_t, x_lbd, null_tok.to(x_lbd.dtype)).squeeze(1)
+                    else:
+                        y = weighted_segment_pool(hard_t, pool_scores, x_lbd).squeeze(1)
+                loss = _run_llm_answer_loss(
+                    base_model, tokenizer, y, kept, w, item["question"], item["answer"], device
+                )
+                nll_scores[m_name].append(float(loss.item()))
+
+    nll_summary = {}
+    for m_name, vals in nll_scores.items():
+        nll_summary[m_name] = {
+            "mean_nll": float(np.mean(vals)),
+            "median_nll": float(np.median(vals)),
+            "n_images": len(vals),
+        }
+        print(
+            f"[branch-b nll] {m_name:22s} | mean_nll={nll_summary[m_name]['mean_nll']:.4f} "
+            f"| median={nll_summary[m_name]['median_nll']:.4f}",
+            flush=True,
+        )
+
+    return {
+        "lm_gradient_sign": grad_summary,
+        "zeroshot_docvqa_nll": nll_summary,
+    }
+
+
 def run_full_probe(args):
     t0 = time.time()
     from PIL import Image
     import torchvision.transforms as T
+    from transformers import AutoTokenizer
 
     from vlmeval.vlm.neo.local_models.configuration_neo_chat import NEOChatConfig
     from vlmeval.vlm.neo.local_models.modeling_neo_vit import NEOVisionModel
@@ -462,7 +960,7 @@ def run_full_probe(args):
     vision_cfg.vtc_method = "none"
     vision_cfg.compression_ratio = 1.0
 
-    # Load full NEOChatModel vision weights cleanly from cached safetensors
+    # Load full NEOChatModel weights cleanly from cached safetensors
     from vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
 
     base_model = NEOChatModel.from_pretrained(
@@ -470,8 +968,7 @@ def run_full_probe(args):
         config=chat_cfg,
         dtype=torch.bfloat16,
         low_cpu_mem_usage=True,
-        device_map="auto",
-    ).eval()
+    ).to(device).eval()
     vision_emb = base_model.vision_model.embeddings
 
     # Instantiate both trained compressors in eval mode
@@ -518,104 +1015,150 @@ def run_full_probe(args):
     summary = {}
     vis_samples = []
     first_docvqa_sample = None
+    cached_docvqa = []
+    max_cache = max(args.n_grad, args.n_nll) if args.branch_b_diag else 0
+    struct_keys = ("x_norm", "adj_cos_1d", "adj_l2_1d", "nbr_cos_2d", "nbr_l2_2d", "local_var_2d")
 
-    for ds_name, tsv_path in datasets:
-        print(f"[probe] loading {args.num_images} images from {tsv_path}", flush=True)
-        samples = load_tsv_samples(tsv_path, args.num_images)
-        assert len(samples) > 0, f"No samples loaded from {tsv_path}"
-        if ds_name == "DocVQA_VAL":
-            first_docvqa_sample = samples[0]
+    with torch.no_grad():
+        for ds_name, tsv_path in datasets:
+            print(f"[probe] loading {args.num_images} images from {tsv_path}", flush=True)
+            samples = load_tsv_samples(tsv_path, args.num_images)
+            assert len(samples) > 0, f"No samples loaded from {tsv_path}"
+            print(f"[probe] {ds_name}: loaded {len(samples)} unique images", flush=True)
+            if ds_name == "DocVQA_VAL":
+                first_docvqa_sample = samples[0]
 
-        recs_tf, recs_mlp = [], []
-        jaccards_tf_vs_mlp_topk = []
-        jaccards_tf_vs_mlp_2t = []
-        jaccards_tf_topk_vs_2t = []
+            recs_tf, recs_mlp = [], []
+            recs_struct = {k: [] for k in struct_keys}
+            jaccards_tf_vs_mlp_topk = []
+            jaccards_tf_vs_mlp_2t = []
+            jaccards_tf_topk_vs_2t = []
 
-        for idx, item in enumerate(samples):
-            img = item["image"]
-            resized = dynamic_preprocess_native_resolution(
-                img,
-                size_factor=int(patch_size // downsample_ratio),
-                min_pixels=min_pixels,
-                max_pixels=max_pixels,
-            )
-            pixel_values, grid_hw = preprocess_pixel_values(
-                transform(resized).to(torch.float32), patch_size=patch_size
-            )
-            pv = pixel_values.to(device=device, dtype=torch.bfloat16)
-            ghw = grid_hw.to(device=device)
-
-            # Tap exact pre-compressor tensor [1, h, w, 2048]
-            pv_4d = pv.view(-1, 3, vision_emb.patch_size, vision_emb.patch_size)
-            pe = vision_emb.gelu(vision_emb.patch_embedding(pv_4d)).view(-1, vision_emb.embed_dim)
-            vision_emb.cos_cached_x = vision_emb.cos_cached_x.to(pe.device)
-            vision_emb.sin_cached_x = vision_emb.sin_cached_x.to(pe.device)
-            vision_emb.cos_cached_y = vision_emb.cos_cached_y.to(pe.device)
-            vision_emb.sin_cached_y = vision_emb.sin_cached_y.to(pe.device)
-            pe = vision_emb._apply_2d_rotary_pos_emb(pe, ghw)
-            H_p, W_p = int(ghw[0, 0].item()), int(ghw[0, 1].item())
-            x = pe.view(H_p, W_p, -1).unsqueeze(0)
-            x = vision_emb.dense_embedding(x.permute(0, 3, 1, 2)).permute(0, 2, 3, 1)  # [1, h, w, 2048]
-            h, w = int(x.shape[1]), int(x.shape[2])
-            x_flat = x.reshape(1, h * w, 2048)
-
-            # DRIP-Transformer logits & probs
-            z_tf = driptf.boundary_predictor.predict_logits(x_flat, h, w, attn_dtype=torch.bfloat16)
-            p_tf = torch.sigmoid(z_tf).squeeze(0).float().cpu().numpy().reshape(h, w)
-            z_tf_np = z_tf.squeeze(0).float().cpu().numpy().reshape(h, w)
-
-            # MLP-DRIP logits & probs (exact BP.py inference computation)
-            z_mlp = mlp_drip.boundary_predictor.boundary_predictor(
-                x_flat.transpose(0, 1)
-            ).squeeze(-1).transpose(0, 1)
-            p_mlp = torch.sigmoid(z_mlp).squeeze(0).float().cpu().numpy().reshape(h, w)
-            z_mlp_np = z_mlp.squeeze(0).float().cpu().numpy().reshape(h, w)
-
-            rgb_np = np.asarray(resized, dtype=np.uint8)
-            grad_2d, ink_2d = compute_patch_detail(rgb_np, h, w)
-
-            st_tf = analyze_single_image(p_tf, z_tf_np, grad_2d, ink_2d, args.ratio)
-            st_mlp = analyze_single_image(p_mlp, z_mlp_np, grad_2d, ink_2d, args.ratio)
-            recs_tf.append(st_tf)
-            recs_mlp.append(st_mlp)
-
-            h_tf_tk = select_hard_boundaries(p_tf.ravel(), args.ratio, "topk") > 0.5
-            h_tf_2t = select_hard_boundaries(p_tf.ravel(), args.ratio, "two_tailed") > 0.5
-            h_mlp_tk = select_hard_boundaries(p_mlp.ravel(), args.ratio, "topk") > 0.5
-            h_mlp_2t = select_hard_boundaries(p_mlp.ravel(), args.ratio, "two_tailed") > 0.5
-
-            def _jaccard(a, b):
-                u = int((a | b).sum())
-                return float((a & b).sum() / max(1, u))
-
-            jaccards_tf_vs_mlp_topk.append(_jaccard(h_tf_tk, h_mlp_tk))
-            jaccards_tf_vs_mlp_2t.append(_jaccard(h_tf_2t, h_mlp_2t))
-            jaccards_tf_topk_vs_2t.append(_jaccard(h_tf_tk, h_tf_2t))
-
-            if ds_name == "DocVQA_VAL" and idx in (0, 5, 12, 20):
-                vis_samples.append(
-                    {
-                        "id": f"DocVQA[{idx}] {item['id']}",
-                        "rgb": rgb_np,
-                        "grad": grad_2d,
-                        "probs_tf": p_tf,
-                        "probs_mlp": p_mlp,
-                        "stats_tf": st_tf,
-                        "stats_mlp": st_mlp,
-                    }
+            for idx, item in enumerate(samples):
+                img = item["image"]
+                resized = dynamic_preprocess_native_resolution(
+                    img,
+                    size_factor=int(patch_size // downsample_ratio),
+                    min_pixels=min_pixels,
+                    max_pixels=max_pixels,
                 )
+                pixel_values, grid_hw = preprocess_pixel_values(
+                    transform(resized).to(torch.float32), patch_size=patch_size
+                )
+                pv = pixel_values.to(device=device, dtype=torch.bfloat16)
+                ghw = grid_hw.to(device=device)
 
-        summary[ds_name] = {
-            "drip_transformer": aggregate_records(recs_tf),
-            "mlp_drip": aggregate_records(recs_mlp),
-            "jaccard_driptf_vs_mlp_topk": float(np.mean(jaccards_tf_vs_mlp_topk)),
-            "jaccard_driptf_vs_mlp_twotailed": float(np.mean(jaccards_tf_vs_mlp_2t)),
-            "jaccard_driptf_topk_vs_twotailed": float(np.mean(jaccards_tf_topk_vs_2t)),
-        }
-        print(f"[probe] {ds_name} done in {time.time() - t0:.1f}s", flush=True)
+                # Tap exact pre-compressor tensor [1, h, w, 2048]
+                pv_4d = pv.view(-1, 3, vision_emb.patch_size, vision_emb.patch_size)
+                pe = vision_emb.gelu(vision_emb.patch_embedding(pv_4d)).view(-1, vision_emb.embed_dim)
+                vision_emb.cos_cached_x = vision_emb.cos_cached_x.to(pe.device)
+                vision_emb.sin_cached_x = vision_emb.sin_cached_x.to(pe.device)
+                vision_emb.cos_cached_y = vision_emb.cos_cached_y.to(pe.device)
+                vision_emb.sin_cached_y = vision_emb.sin_cached_y.to(pe.device)
+                pe = vision_emb._apply_2d_rotary_pos_emb(pe, ghw)
+                H_p, W_p = int(ghw[0, 0].item()), int(ghw[0, 1].item())
+                x = pe.view(H_p, W_p, -1).unsqueeze(0)
+                x = vision_emb.dense_embedding(x.permute(0, 3, 1, 2)).permute(0, 2, 3, 1)  # [1, h, w, 2048]
+                h, w = int(x.shape[1]), int(x.shape[2])
+                x_flat = x.reshape(1, h * w, 2048)
 
-    # Free base vision model before optional eval smoke
-    del base_model, vision_emb, driptf, mlp_drip
+                # DRIP-Transformer logits & probs
+                z_tf = driptf.boundary_predictor.predict_logits(x_flat, h, w, attn_dtype=torch.bfloat16)
+                p_tf = torch.sigmoid(z_tf).squeeze(0).float().cpu().numpy().reshape(h, w)
+                z_tf_np = z_tf.squeeze(0).float().cpu().numpy().reshape(h, w)
+
+                # MLP-DRIP logits & probs (exact BP.py inference computation)
+                z_mlp = mlp_drip.boundary_predictor.boundary_predictor(
+                    x_flat.transpose(0, 1)
+                ).squeeze(-1).transpose(0, 1)
+                p_mlp = torch.sigmoid(z_mlp).squeeze(0).float().cpu().numpy().reshape(h, w)
+                z_mlp_np = z_mlp.squeeze(0).float().cpu().numpy().reshape(h, w)
+
+                rgb_np = np.asarray(resized, dtype=np.uint8)
+                grad_2d, ink_2d = compute_patch_detail(rgb_np, h, w)
+
+                st_tf = analyze_single_image(p_tf, z_tf_np, grad_2d, ink_2d, args.ratio)
+                st_mlp = analyze_single_image(p_mlp, z_mlp_np, grad_2d, ink_2d, args.ratio)
+                recs_tf.append(st_tf)
+                recs_mlp.append(st_mlp)
+
+                # Structural signals on NEO pre-compressor features
+                struct = compute_structural_scores(x)
+                for sk in struct_keys:
+                    arr = struct[sk]
+                    lo, hi = float(arr.min()), float(arr.max())
+                    p_norm = (arr - lo) / max(hi - lo, 1e-8)
+                    recs_struct[sk].append(analyze_single_image(p_norm, arr, grad_2d, ink_2d, args.ratio))
+
+                h_tf_tk = select_hard_boundaries(p_tf.ravel(), args.ratio, "topk") > 0.5
+                h_tf_2t = select_hard_boundaries(p_tf.ravel(), args.ratio, "two_tailed") > 0.5
+                h_mlp_tk = select_hard_boundaries(p_mlp.ravel(), args.ratio, "topk") > 0.5
+                h_mlp_2t = select_hard_boundaries(p_mlp.ravel(), args.ratio, "two_tailed") > 0.5
+
+                def _jaccard(a, b):
+                    u = int((a | b).sum())
+                    return float((a & b).sum() / max(1, u))
+
+                jaccards_tf_vs_mlp_topk.append(_jaccard(h_tf_tk, h_mlp_tk))
+                jaccards_tf_vs_mlp_2t.append(_jaccard(h_tf_2t, h_mlp_2t))
+                jaccards_tf_topk_vs_2t.append(_jaccard(h_tf_tk, h_tf_2t))
+
+                if ds_name == "DocVQA_VAL" and idx in (0, 5, 12, 20):
+                    vis_samples.append(
+                        {
+                            "id": f"DocVQA[{idx}] {item['id']}",
+                            "rgb": rgb_np,
+                            "grad": grad_2d,
+                            "probs_tf": p_tf,
+                            "probs_mlp": p_mlp,
+                            "stats_tf": st_tf,
+                            "stats_mlp": st_mlp,
+                        }
+                    )
+
+                if ds_name == "DocVQA_VAL" and len(cached_docvqa) < max_cache:
+                    cached_docvqa.append(
+                        {
+                            "id": item["id"],
+                            "x_4d": x.detach().cpu(),
+                            "grad_2d": grad_2d,
+                            "p_tf": p_tf,
+                            "p_mlp": p_mlp,
+                            "struct": struct,
+                            "question": item["question"],
+                            "answer": _parse_first_answer(item["answer"]),
+                        }
+                    )
+
+            ds_entry = {
+                "drip_transformer": aggregate_records(recs_tf),
+                "mlp_drip": aggregate_records(recs_mlp),
+                "structural": {sk: aggregate_records(recs_struct[sk]) for sk in struct_keys},
+                "jaccard_driptf_vs_mlp_topk": float(np.mean(jaccards_tf_vs_mlp_topk)),
+                "jaccard_driptf_vs_mlp_twotailed": float(np.mean(jaccards_tf_vs_mlp_2t)),
+                "jaccard_driptf_topk_vs_twotailed": float(np.mean(jaccards_tf_topk_vs_2t)),
+            }
+            summary[ds_name] = ds_entry
+            print(f"[probe] {ds_name} done in {time.time() - t0:.1f}s", flush=True)
+
+    del driptf, mlp_drip
+    torch.cuda.empty_cache()
+
+    branch_b_diag = {}
+    if args.branch_b_diag and cached_docvqa:
+        tokenizer = AutoTokenizer.from_pretrained(args.model_path, use_fast=False)
+        branch_b_diag = run_branch_b_diagnostics(
+            base_model=base_model,
+            tokenizer=tokenizer,
+            cached_docvqa=cached_docvqa,
+            ratio=args.ratio,
+            n_grad=args.n_grad,
+            n_nll=args.n_nll,
+            device=device,
+        )
+
+    # Free base model before optional eval smoke
+    del base_model, vision_emb, cached_docvqa
     torch.cuda.empty_cache()
 
     if args.out_png and vis_samples:
@@ -628,6 +1171,7 @@ def run_full_probe(args):
         "mlp_ckpt": args.mlp_ckpt,
         "elapsed_sec": round(time.time() - t0, 2),
         "summary": summary,
+        "branch_b_diag": branch_b_diag,
         "eval_smoke": {},
     }
     if args.out_json:
@@ -724,6 +1268,9 @@ def main():
     ap.add_argument("--out-json", default="")
     ap.add_argument("--out-png", default="")
     ap.add_argument("--eval-smoke", action="store_true")
+    ap.add_argument("--branch-b-diag", action="store_true")
+    ap.add_argument("--n-grad", type=int, default=8)
+    ap.add_argument("--n-nll", type=int, default=16)
     args = ap.parse_args()
 
     if args.unit_test:

@@ -8,14 +8,15 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 14.21
+spent_gpu_hours: 14.53
 max_jobs_in_flight: 6
 jobs:
 - 8960702
 - 8960703
-- 8961809
-- 8961810
-- 8961811
+- 8962492
+- 8962493
+- 8962494
+- 8962495
 jobs_archived:
 - 8945058
 - 8945059
@@ -39,8 +40,11 @@ jobs_archived:
 - 8960701
 - 8961274
 - 8961808
-last_wake: 2026-12-09 11:24
-next_id: 8
+- 8961809
+- 8961810
+- 8961811
+last_wake: 2026-12-09 11:46
+next_id: 9
 backend: null
 model: null
 effort: null
@@ -170,3 +174,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 10:50  e005 8960700,8960701 (MMBench_DEV_EN, n=4329) done (0.45+0.47 GPU-h; topk 51.20% [ocr 30.77%], two_tailed 61.60% [ocr 51.28%] vs MLP-DRIP 68.47% / Random+SFT 67.78% — confirms anti-detail collapse & locks in Branch B); e006 submitted 8961274 @ 6437e19 (.sha/6437e19, debug-nextgen ~0.05 GPU-h: md5-fixed 32+32 probe + structural baselines + real NEO-2B LM-grad sign test + 0-shot DocVQA NLL); waiting on 8960702,8960703,8961274
 2026-12-09 11:18  e006 done (8961274 COMPLETED 0.03 GPU-h: 32+32 probe confirmed e003 collapse/inversion r=-0.627/-0.385, topk lift 0.099x/0.424x; Part 2 proved raw single-QA LM grad has |r|<=0.016 bulk detail alignment; Part 3 showed 0-shot 4x DocVQA NLL nbr_l2_2d_topk=2.3133 [88.3% of 1x=2.2536] & oracle_grad_wpool=2.2818 [94.5%] vs mlp_drip_2t=2.4882 & random=2.7623; figures/boundary_maps.png updated); e007 submitted 8961808,8961809,8961810,8961811 @ 674a428 (.sha/674a428, debug-nextgen ~0.46 GPU-h: DRIP-TF v2 [nbr_l2_2d residual prior + topk + weighted_segment_pool], Tier-1 PASS 34.37 GFLOPs, Tier-2 NEO grad+FLOPs+DocVQA/MMBench NLL sweep vs ToMe + 10+2 SFT smoke + post-smoke probe); waiting on 8960702,8960703,8961808,8961809,8961810,8961811
 2026-12-09 11:24  e007 8961808 (e007_probe) done PASS (0.09 GPU-h: real NEO LM-only BP grad 2.09; 2048^2 4x 2.731 TFLOPs [-0.009 vs MLP-DRIP] & 122.22 ms [+3.40 ms vs MLP-DRIP, +0.64 ms vs ToMe]; 0-shot 4x NLL driptf_v2_s0 beats ToMe & MLP-DRIP on BOTH DocVQA [2.1271 vs ToMe 2.1394, MLP 2.4882; nbr_l2_2d_wpool_s1.5=2.1190 optimum] and MMBench [1.8206 vs ToMe 1.8493, MLP 1.9043]); waiting on 8961809 (e007_v2_fresh running step 2/10: lm_loss 1.008->0.874, grad_norm 0.99/1.19, lora_grad 0.98/0.96), 8961810, 8961811, 8960702, 8960703
+2026-12-09 11:46  e007 done PASS (8961809/10/11: 0.45 GPU-h total; 86.67 s/step, steps 1-10 mean lm_loss 0.9084 / step 12 0.7465 [-0.23 to -0.35 vs e002 v1], grad_norm 0.40-1.66, lora/bp grad 0.71/0.25, exact RNG resume & root weights PASS; step-12 probe r=+0.811/+0.822, topk lift 3.24x/3.11x, struct_scale 1.5001, MMBench NLL improved 1.821->1.777); e008 submitted 8962492,8962493,8962494,8962495 @ 674a428 (.sha/674a428, nextgen 4 x 4h Branch B 4x 488-step v2 training, COMP_LR=1e-4, BLW=0.0, est ~12.1 GPU-h); waiting on 8960702,8960703,8962492..8962495

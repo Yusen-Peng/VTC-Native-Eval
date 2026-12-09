@@ -8,12 +8,15 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 13.99
+spent_gpu_hours: 14.02
 max_jobs_in_flight: 6
 jobs:
 - 8960702
 - 8960703
-- 8961274
+- 8961808
+- 8961809
+- 8961810
+- 8961811
 jobs_archived:
 - 8945058
 - 8945059
@@ -35,8 +38,9 @@ jobs_archived:
 - 8960699
 - 8960700
 - 8960701
-last_wake: 2026-12-09 10:50
-next_id: 7
+- 8961274
+last_wake: 2026-12-09 11:18
+next_id: 8
 backend: null
 model: null
 effort: null
@@ -164,3 +168,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 10:05  e004 failed (8960541 FAILED in 37s / 0.01 GPU-h: probe_drip_transformer.py checked type().__name__ == 'PeftModel' instead of isinstance(..., PeftModel) for PeftModelForCausalLM; 8960542-8960545 CANCELLED at 0.00 GPU-h via afterok gate); fixed in d854a61 (Tier-1 unit test PASS); e005 submitted 8960699,8960700,8960701,8960702,8960703 @ d854a61 (probe+eval-smoke gate + topk/two_tailed MMBench & DocVQA gate evals, est ~4.60 GPU-h)
 2026-12-09 10:25  e005 8960699 (e005_probe) done PASS (0.01 GPU-h, 45s; both topk & two_tailed eval-smoke PASS with exact 3905->976 tok; probe revealed severe collapse prob_std=0.0019 / logit_std=0.010 & inverted detail sign pearson_r=-0.45/-0.30, topk lift 0.32x/0.41x vs 2-tail 1.52x/0.93x vs MLP-DRIP 2.86x/2.26x; caught b64[:128] dedup bug n=1/6; figures/boundary_maps.png saved); waiting on 8960700,8960701 (MMBench running ~55%) and 8960702,8960703 (DocVQA pending)
 2026-12-09 10:50  e005 8960700,8960701 (MMBench_DEV_EN, n=4329) done (0.45+0.47 GPU-h; topk 51.20% [ocr 30.77%], two_tailed 61.60% [ocr 51.28%] vs MLP-DRIP 68.47% / Random+SFT 67.78% — confirms anti-detail collapse & locks in Branch B); e006 submitted 8961274 @ 6437e19 (.sha/6437e19, debug-nextgen ~0.05 GPU-h: md5-fixed 32+32 probe + structural baselines + real NEO-2B LM-grad sign test + 0-shot DocVQA NLL); waiting on 8960702,8960703,8961274
+2026-12-09 11:18  e006 done (8961274 COMPLETED 0.03 GPU-h: 32+32 probe confirmed e003 collapse/inversion r=-0.627/-0.385, topk lift 0.099x/0.424x; Part 2 proved raw single-QA LM grad has |r|<=0.016 bulk detail alignment; Part 3 showed 0-shot 4x DocVQA NLL nbr_l2_2d_topk=2.3133 [88.3% of 1x=2.2536] & oracle_grad_wpool=2.2818 [94.5%] vs mlp_drip_2t=2.4882 & random=2.7623; figures/boundary_maps.png updated); e007 submitted 8961808,8961809,8961810,8961811 @ 674a428 (.sha/674a428, debug-nextgen ~0.46 GPU-h: DRIP-TF v2 [nbr_l2_2d residual prior + topk + weighted_segment_pool], Tier-1 PASS 34.37 GFLOPs, Tier-2 NEO grad+FLOPs+DocVQA/MMBench NLL sweep vs ToMe + 10+2 SFT smoke + post-smoke probe); waiting on 8960702,8960703,8961808,8961809,8961810,8961811

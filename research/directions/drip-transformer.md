@@ -8,11 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 17.41
+spent_gpu_hours: 25.42
 max_jobs_in_flight: 6
 jobs:
-- 8962492
-- 8962493
 - 8962494
 - 8962495
 jobs_archived:
@@ -43,7 +41,9 @@ jobs_archived:
 - 8961809
 - 8961810
 - 8961811
-last_wake: 2026-12-09 14:25
+- 8962492
+- 8962493
+last_wake: 2026-12-10 13:05
 next_id: 9
 backend: null
 model: null
@@ -176,3 +176,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 11:24  e007 8961808 (e007_probe) done PASS (0.09 GPU-h: real NEO LM-only BP grad 2.09; 2048^2 4x 2.731 TFLOPs [-0.009 vs MLP-DRIP] & 122.22 ms [+3.40 ms vs MLP-DRIP, +0.64 ms vs ToMe]; 0-shot 4x NLL driptf_v2_s0 beats ToMe & MLP-DRIP on BOTH DocVQA [2.1271 vs ToMe 2.1394, MLP 2.4882; nbr_l2_2d_wpool_s1.5=2.1190 optimum] and MMBench [1.8206 vs ToMe 1.8493, MLP 1.9043]); waiting on 8961809 (e007_v2_fresh running step 2/10: lm_loss 1.008->0.874, grad_norm 0.99/1.19, lora_grad 0.98/0.96), 8961810, 8961811, 8960702, 8960703
 2026-12-09 11:46  e007 done PASS (8961809/10/11: 0.45 GPU-h total; 86.67 s/step, steps 1-10 mean lm_loss 0.9084 / step 12 0.7465 [-0.23 to -0.35 vs e002 v1], grad_norm 0.40-1.66, lora/bp grad 0.71/0.25, exact RNG resume & root weights PASS; step-12 probe r=+0.811/+0.822, topk lift 3.24x/3.11x, struct_scale 1.5001, MMBench NLL improved 1.821->1.777); e008 submitted 8962492,8962493,8962494,8962495 @ 674a428 (.sha/674a428, nextgen 4 x 4h Branch B 4x 488-step v2 training, COMP_LR=1e-4, BLW=0.0, est ~12.1 GPU-h); waiting on 8960702,8960703,8962492..8962495
 2026-12-09 14:25  e005 done (8960702_0 topk DocVQA_VAL=9.66% [1.45 GPU-h], 8960703_0 two_tailed DocVQA_VAL=36.42% [1.49 GPU-h], n=5349; e005 total 3.87 GPU-h; confirms anti-detail collapse below Random+SFT 17.28% and +26.77 two_tailed rescue; figures/score_vs_ratio.png generated); waiting on e008 Branch B 4x v2 chain 8962492,8962493,8962494,8962495 (8962492 PD est 19:07)
+2026-12-10 13:05  e008 8962492 (s1, 4.00 GPU-h, step 163/488, ckpt-160, 87.39 s/step) & 8962493 (s2, 4.01 GPU-h, step 327/488, ckpt-320, 85.56 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00097, steps 261-320 lm_loss 0.7774 vs MLP 0.9219 [-0.1445] & v1 0.9463 [-0.1688], rate 0.24983, bl 0.0, delta_z_std 1.289, logits_std 2.536, struct_scale 1.5032, implied r(prior,dz) +0.65, med grad_norm 0.379, max 7.65, lora_grad 0.334; figures/loss_curves.png updated); waiting on 8962494,8962495

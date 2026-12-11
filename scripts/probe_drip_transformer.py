@@ -1135,11 +1135,13 @@ def run_full_probe(args):
             struct_scale_init=args.driptf_struct_scale_init,
         )
     driptf = build_compressor("drip_transformer", **driptf_kwargs).float().to(device).eval()
-    if args.driptf_ckpt and os.path.exists(os.path.join(args.driptf_ckpt, "drip_transformer.bin")):
+    if args.driptf_ckpt:
         driptf_weights = os.path.join(args.driptf_ckpt, "drip_transformer.bin")
+        if not os.path.exists(driptf_weights):
+            raise FileNotFoundError(f"Missing drip_transformer.bin in {args.driptf_ckpt}")
         driptf.load_drip_transformer_weights(driptf_weights)
     elif args.driptf_v2:
-        print("[probe] No v2 checkpoint file provided; probing step-0 initialized DRIP-Transformer v2.", flush=True)
+        print("[probe] No v2 checkpoint path provided; probing step-0 initialized DRIP-Transformer v2.", flush=True)
     else:
         raise FileNotFoundError(f"Missing drip_transformer.bin in {args.driptf_ckpt}")
 
@@ -1373,9 +1375,10 @@ def run_full_probe(args):
             q = first_docvqa_sample["question"]
             gt = first_docvqa_sample["answer"]
 
+            key_prefix = "NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-v2-4x" if args.driptf_v2 else "NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-4x"
             for model_key, expected_mode in (
-                ("NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-4x-topk", "topk"),
-                ("NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-4x-twotailed", "two_tailed"),
+                (f"{key_prefix}-topk", "topk"),
+                (f"{key_prefix}-twotailed", "two_tailed"),
             ):
                 assert model_key in supported_VLM, f"Missing config.py key {model_key}"
                 print(f"[eval-smoke] loading {model_key} ...", flush=True)
@@ -1383,6 +1386,13 @@ def run_full_probe(args):
                 comp = vlm.model.compressor
                 actual_mode = comp.boundary_predictor.inference_mode
                 assert actual_mode == expected_mode, f"Expected mode {expected_mode}, got {actual_mode}"
+                if args.driptf_v2:
+                    assert comp.boundary_predictor.struct_prior == "nbr_l2_2d", (
+                        f"Expected v2 struct_prior='nbr_l2_2d', got {comp.boundary_predictor.struct_prior!r}"
+                    )
+                    assert comp.pool_mode == "weighted", (
+                        f"Expected v2 pool_mode='weighted', got {comp.pool_mode!r}"
+                    )
                 assert isinstance(vlm.model.language_model, PeftModel), (
                     f"Expected PeftModel LoRA, got {type(vlm.model.language_model)}"
                 )

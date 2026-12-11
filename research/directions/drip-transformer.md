@@ -8,11 +8,10 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 31.66
+spent_gpu_hours: 33.66
 max_jobs_in_flight: 6
 jobs:
 - 8998979
-- 8998980
 jobs_archived:
 - 8945058
 - 8945059
@@ -48,7 +47,8 @@ jobs_archived:
 - 8998976
 - 8998977
 - 8998978
-last_wake: 2026-12-11 05:05
+- 8998980
+last_wake: 2026-12-11 06:04
 next_id: 10
 backend: null
 model: null
@@ -186,3 +186,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-11 04:28  e008 done (8962495 COMPLETED 0.21 GPU-h, 12.23 GPU-h total, step 488/488, RNG resume & root weights verified, last50 lm_loss 0.7800 vs MLP 0.9242 [-0.1442] & v1 0.9484 [-0.1684], all488 0.7887 [-0.1579 vs MLP], rate 0.24983, delta_z_std 1.412, logits_std 2.657, struct_scale 1.5033, implied r +0.661, head_weight_norm 0.1057; figures/loss_curves.png finalized); e009 submitted 8998976,8998977,8998978,8998979,8998980 @ ce9ea2d (32+32 v2 probe + NLL sweep + eval-smoke gating topk & two_tailed MMBench + DocVQA gate evals, est ~3.9 GPU-h)
 2026-12-11 04:43  e009 8998976 (e009_probe) done PASS (0.04 GPU-h, 149s; both topk & two_tailed eval-smoke PASS 3905->976 tok; 32+32 probe prob_std 0.330/0.335, r_grad +0.820/+0.814, topk lift 3.09x/3.08x [flat-bg 8.0%/12.9%] vs 2t 1.78x/1.86x [47.5%/50.9%], delta_z_std 1.46/1.32; frozen-base 4x NLL driptf_v2_ckpt=2.0222 DocVQA [-0.111 vs step-0 prior, -0.114 vs ToMe 2.1365, -0.466 vs MLP 2.4882] & 1.8360 MMBench [-0.012 vs ToMe, -0.068 vs MLP]; figures/boundary_maps.png updated); waiting on running evals 8998977,8998978 (MMBench ~40%), 8998979,8998980 (DocVQA ~11%)
 2026-12-11 05:05  e009 8998977,8998978 (MMBench_DEV_EN, n=4329) done (0.47+0.50 GPU-h; topk 70.96% [ocr 69.23%, +2.49 vs MLP-DRIP 68.47%, +1.29 vs ToMe 69.67%, +19.76 vs v1 topk], two_tailed 67.61% [ocr 56.41%, topk beats 2t by +3.35 Overall / +12.82 ocr]; figures/score_vs_ratio.png updated); waiting on running DocVQA_VAL evals 8998979,8998980 (~30-34% done)
+2026-12-11 06:04  e009 8998980 (e009_doc_2t, DocVQA_VAL, n=5349) done (1.51 GPU-h, 01:30:21; two_tailed 56.17% [+0.21 vs MLP-DRIP 4x 55.96%, +19.75 vs v1 two_tailed 36.42%, +38.89 vs Random+SFT 17.28%]; figures/score_vs_ratio.png updated); waiting on running DocVQA_VAL topk eval 8998979 (~91% done)

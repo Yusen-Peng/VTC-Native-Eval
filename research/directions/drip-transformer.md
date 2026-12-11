@@ -8,15 +8,15 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 38.19
+spent_gpu_hours: 43.92
 max_jobs_in_flight: 6
 jobs:
-- 8999316
 - 8999317
 - 8999318
 - 8999319
 - 8999538
 - 8999539
+- 9002723
 jobs_archived:
 - 8945058
 - 8945059
@@ -58,7 +58,8 @@ jobs_archived:
 - 8999291
 - 8999292
 - 8999293
-last_wake: 2026-12-11 08:47
+- 8999316
+last_wake: 2026-12-11 12:24
 next_id: 14
 backend: null
 model: null
@@ -201,3 +202,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-11 08:06  e011 done PASS (8999290 2x 0.090 GPU-h: 88.48 s/step, steps 1-3 mean lm_loss 0.8874, rate 0.49997, max grad 1.17, lora/bp 0.92/0.18, root weights PASS; 8999291 8x 0.091 GPU-h: 89.08 s/step, mean lm_loss 1.0620, rate 0.12473, max grad 1.27, lora/bp 0.89/0.40, root weights PASS; e011 total 0.18 GPU-h); e012 submitted 8999316,8999317,8999318,8999319 @ 42083d4 (.sha/42083d4, nextgen 4 x 4h 2x full 488-step v2 training chain, est ~12.5 GPU-h); waiting on 8999292,8999293 (e010 4x remaining 6 benchmarks) & 8999316..8999319 (e012 2x chain)
 2026-12-11 08:23  e010 partial 3/6 done (8999292_0 MME=1455.65 [0.26h, +11.1 vs MLP, +28.2 vs ToMe], 8999292_1 MMMU=46.33% [0.14h, +1.66 vs MLP, -0.23 vs ToMe], 8999292_2 RealWorldQA=56.60% [0.09h, +2.09 vs MLP, -0.39 vs ToMe] — beats MLP-DRIP on all 4 general-VQA benchmarks); waiting on 8999292_3 (OCRBench ~83%), 8999292_4 (ChartQA ~39%), 8999293_0 (TextVQA ~59%) & e012 8999316..8999319 (seg 1 healthy at step 11/488, 87.5 s/step, rate 0.500)
 2026-12-11 08:47  e010 done (8999292_3 OCRBench=25.1 [0.28h, +13.5 vs MLP, +8.5 vs ToMe], 8999292_4 ChartQA=68.24% [0.54h, +24.16 vs MLP, -5.00 vs ToMe], 8999293_0 TextVQA=57.15% [0.90h, +16.87 vs MLP, +9.24 vs ToMe]; e010 total 2.21 GPU-h; full 4x 8-bench row beats MLP-DRIP 8/8 [+11.37 avg 7-pct, +18.34 avg 4-OCR] & ToMe 5/8 [+3.02 avg 7-pct, +5.13 avg 4-OCR] at 2.73 TFLOPs; figures/score_vs_ratio.png updated); e013 submitted 8999538,8999539 @ 6d7171f (.sha/6d7171f, nextgen 8x v2 training segs 1-2 of 4x4h, segs 3-4 to follow when e012 frees slots); waiting on 8999316..8999319 (e012 2x) & 8999538,8999539 (e013 8x)
+2026-12-11 12:24  e012 8999316 (e012_v2_2x_s1) TIMEOUT exit=0:0 (4.00 GPU-h, step 163/488, ckpt-160 saved, 87.66 s/step, steps 111-160 lm_loss 0.7279 vs 4x e008 0.7879 [-0.0600] & MLP 4x 0.9430, r=0.9794, rate 0.49997, bl 0.0, dz 0.235, implied r +0.779, med/max grad 0.294/1.352 [0 spikes >2], bp/lora 0.073/0.322; seg 2 8999317 live RNG resume verified max_diff 0.00056; figures/loss_curves.png updated with 2x/4x/8x); e013 seg 3 appended 9002723 @ 6d7171f (afterany:8999539); waiting on 8999317..8999319 (e012 2x) & 8999538,8999539,9002723 (e013 8x, seg 4 to append next wake)

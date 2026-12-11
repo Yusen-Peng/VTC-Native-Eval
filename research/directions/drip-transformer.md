@@ -8,13 +8,15 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 33.82
+spent_gpu_hours: 34.4
 max_jobs_in_flight: 6
 jobs:
-- 8999290
-- 8999291
 - 8999292
 - 8999293
+- 8999316
+- 8999317
+- 8999318
+- 8999319
 jobs_archived:
 - 8945058
 - 8945059
@@ -52,8 +54,10 @@ jobs_archived:
 - 8998978
 - 8998979
 - 8998980
-last_wake: 2026-12-11 07:48
-next_id: 12
+- 8999290
+- 8999291
+last_wake: 2026-12-11 08:06
+next_id: 13
 backend: null
 model: null
 effort: null
@@ -192,3 +196,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-11 05:05  e009 8998977,8998978 (MMBench_DEV_EN, n=4329) done (0.47+0.50 GPU-h; topk 70.96% [ocr 69.23%, +2.49 vs MLP-DRIP 68.47%, +1.29 vs ToMe 69.67%, +19.76 vs v1 topk], two_tailed 67.61% [ocr 56.41%, topk beats 2t by +3.35 Overall / +12.82 ocr]; figures/score_vs_ratio.png updated); waiting on running DocVQA_VAL evals 8998979,8998980 (~30-34% done)
 2026-12-11 06:04  e009 8998980 (e009_doc_2t, DocVQA_VAL, n=5349) done (1.51 GPU-h, 01:30:21; two_tailed 56.17% [+0.21 vs MLP-DRIP 4x 55.96%, +19.75 vs v1 two_tailed 36.42%, +38.89 vs Random+SFT 17.28%]; figures/score_vs_ratio.png updated); waiting on running DocVQA_VAL topk eval 8998979 (~91% done)
 2026-12-11 07:48  e009 done (8998979_0 topk DocVQA_VAL=74.77% [1.67 GPU-h, +18.81 vs MLP-DRIP 55.96%, +7.76 vs ToMe 67.01%, +18.60 vs 2t 56.17%]; e009 total 4.19 GPU-h; primary 4x gate PASSED cleanly on both MMBench 70.96% & DocVQA 74.77%; figures/score_vs_ratio.png finalized); e010 submitted 8999292,8999293 @ 13dbf63 (remaining 6 benchmarks at 4x topk: MME/MMMU/RWQA/OCRBench/ChartQA array on debug-nextgen + TextVQA on nextgen, est ~2.25 GPU-h); e011 submitted 8999290,8999291 @ 13dbf63 (2x & 8x 3-step SFT_drip_tf.sh Tier-2 smokes on debug-nextgen, est ~0.17 GPU-h)
+2026-12-11 08:06  e011 done PASS (8999290 2x 0.090 GPU-h: 88.48 s/step, steps 1-3 mean lm_loss 0.8874, rate 0.49997, max grad 1.17, lora/bp 0.92/0.18, root weights PASS; 8999291 8x 0.091 GPU-h: 89.08 s/step, mean lm_loss 1.0620, rate 0.12473, max grad 1.27, lora/bp 0.89/0.40, root weights PASS; e011 total 0.18 GPU-h); e012 submitted 8999316,8999317,8999318,8999319 @ 42083d4 (.sha/42083d4, nextgen 4 x 4h 2x full 488-step v2 training chain, est ~12.5 GPU-h); waiting on 8999292,8999293 (e010 4x remaining 6 benchmarks) & 8999316..8999319 (e012 2x chain)

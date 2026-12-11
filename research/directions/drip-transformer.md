@@ -8,10 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 25.42
+spent_gpu_hours: 29.51
 max_jobs_in_flight: 6
 jobs:
-- 8962494
 - 8962495
 jobs_archived:
 - 8945058
@@ -43,7 +42,8 @@ jobs_archived:
 - 8961811
 - 8962492
 - 8962493
-last_wake: 2026-12-10 13:05
+- 8962494
+last_wake: 2026-12-11 04:06
 next_id: 9
 backend: null
 model: null
@@ -177,3 +177,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 11:46  e007 done PASS (8961809/10/11: 0.45 GPU-h total; 86.67 s/step, steps 1-10 mean lm_loss 0.9084 / step 12 0.7465 [-0.23 to -0.35 vs e002 v1], grad_norm 0.40-1.66, lora/bp grad 0.71/0.25, exact RNG resume & root weights PASS; step-12 probe r=+0.811/+0.822, topk lift 3.24x/3.11x, struct_scale 1.5001, MMBench NLL improved 1.821->1.777); e008 submitted 8962492,8962493,8962494,8962495 @ 674a428 (.sha/674a428, nextgen 4 x 4h Branch B 4x 488-step v2 training, COMP_LR=1e-4, BLW=0.0, est ~12.1 GPU-h); waiting on 8960702,8960703,8962492..8962495
 2026-12-09 14:25  e005 done (8960702_0 topk DocVQA_VAL=9.66% [1.45 GPU-h], 8960703_0 two_tailed DocVQA_VAL=36.42% [1.49 GPU-h], n=5349; e005 total 3.87 GPU-h; confirms anti-detail collapse below Random+SFT 17.28% and +26.77 two_tailed rescue; figures/score_vs_ratio.png generated); waiting on e008 Branch B 4x v2 chain 8962492,8962493,8962494,8962495 (8962492 PD est 19:07)
 2026-12-10 13:05  e008 8962492 (s1, 4.00 GPU-h, step 163/488, ckpt-160, 87.39 s/step) & 8962493 (s2, 4.01 GPU-h, step 327/488, ckpt-320, 85.56 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00097, steps 261-320 lm_loss 0.7774 vs MLP 0.9219 [-0.1445] & v1 0.9463 [-0.1688], rate 0.24983, bl 0.0, delta_z_std 1.289, logits_std 2.536, struct_scale 1.5032, implied r(prior,dz) +0.65, med grad_norm 0.379, max 7.65, lora_grad 0.334; figures/loss_curves.png updated); waiting on 8962494,8962495
+2026-12-11 04:06  e008 8962494 (s3, 4.01 GPU-h, step 485/488, ckpt-480, 86.62 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00325, steps 431-480 lm_loss 0.7758 vs MLP 0.9197 [-0.1439] & v1 0.9433 [-0.1675], rate 0.24983, bl 0.0, delta_z_std 1.412, logits_std 2.657, struct_scale 1.5033, implied r(prior,dz) +0.66, seg3 med/max grad_norm 0.380/1.38 [0 spikes >2], bp/lora 0.237/0.333; figures/loss_curves.png updated); waiting on 8962495 (running ~step 485/488)

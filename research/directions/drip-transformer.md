@@ -8,10 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 49.25
+spent_gpu_hours: 51.75
 max_jobs_in_flight: 6
 jobs:
-- 8999317
 - 8999318
 - 8999319
 - 8999539
@@ -60,7 +59,8 @@ jobs_archived:
 - 8999293
 - 8999316
 - 8999538
-last_wake: 2026-12-11 13:05
+- 8999317
+last_wake: 2026-12-11 16:25
 next_id: 14
 backend: null
 model: null
@@ -205,3 +205,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-11 08:47  e010 done (8999292_3 OCRBench=25.1 [0.28h, +13.5 vs MLP, +8.5 vs ToMe], 8999292_4 ChartQA=68.24% [0.54h, +24.16 vs MLP, -5.00 vs ToMe], 8999293_0 TextVQA=57.15% [0.90h, +16.87 vs MLP, +9.24 vs ToMe]; e010 total 2.21 GPU-h; full 4x 8-bench row beats MLP-DRIP 8/8 [+11.37 avg 7-pct, +18.34 avg 4-OCR] & ToMe 5/8 [+3.02 avg 7-pct, +5.13 avg 4-OCR] at 2.73 TFLOPs; figures/score_vs_ratio.png updated); e013 submitted 8999538,8999539 @ 6d7171f (.sha/6d7171f, nextgen 8x v2 training segs 1-2 of 4x4h, segs 3-4 to follow when e012 frees slots); waiting on 8999316..8999319 (e012 2x) & 8999538,8999539 (e013 8x)
 2026-12-11 12:24  e012 8999316 (e012_v2_2x_s1) TIMEOUT exit=0:0 (4.00 GPU-h, step 163/488, ckpt-160 saved, 87.66 s/step, steps 111-160 lm_loss 0.7279 vs 4x e008 0.7879 [-0.0600] & MLP 4x 0.9430, r=0.9794, rate 0.49997, bl 0.0, dz 0.235, implied r +0.779, med/max grad 0.294/1.352 [0 spikes >2], bp/lora 0.073/0.322; seg 2 8999317 live RNG resume verified max_diff 0.00056; figures/loss_curves.png updated with 2x/4x/8x); e013 seg 3 appended 9002723 @ 6d7171f (afterany:8999539); waiting on 8999317..8999319 (e012 2x) & 8999538,8999539,9002723 (e013 8x, seg 4 to append next wake)
 2026-12-11 13:05  e013 8999538 (e013_v2_8x_s1) TIMEOUT exit=0:0 (4.01 GPU-h, step 161/488, ckpt-160 saved, 88.89 s/step, steps 111-160 lm_loss 0.8869 vs MLP 8x 1.0450 [-0.1581] & 4x e008 0.7879 [+0.0990], r=0.9649, rate 0.12475, bl 0.0, dz 0.831 [s160 1.30], implied r +0.732, med/max grad 0.400/2.035, bp/lora 0.360/0.330; seg 2 8999539 live RNG resume verified diff 0.00052; figures/loss_curves.png updated); e013 seg 4 appended 9003265 @ 6d7171f (afterany:9002723); waiting on 8999317..8999319 (e012 2x) & 8999539,9002723,9003265 (e013 8x)
+2026-12-11 16:25  e012 8999317 (e012_v2_2x_s2) TIMEOUT exit=0:0 (4.01 GPU-h, step 323/488, ckpt-320 saved, 88.02 s/step, RNG resume verified max_diff 0.00056, steps 261-320 lm_loss 0.7242 vs 4x e008 0.7774 [-0.0533] & MLP 4x 0.9219, r=0.9730, rate 0.49997, bl 0.0, dz climbed 0.165->1.067 [logits_std 2.405, struct_scale 1.5037], implied r +0.743, seg2 med/max grad 0.298/0.546 [0 spikes >2], bp/lora 0.070/0.298; figures/loss_curves.png updated); waiting on 8999318,8999319 (e012 2x segs 3-4) & 8999539,9002723,9003265 (e013 8x segs 2-4)

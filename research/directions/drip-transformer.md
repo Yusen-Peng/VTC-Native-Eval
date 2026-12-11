@@ -8,10 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 29.64
+spent_gpu_hours: 30.39
 max_jobs_in_flight: 6
 jobs:
-- 8998976
 - 8998977
 - 8998978
 - 8998979
@@ -48,7 +47,8 @@ jobs_archived:
 - 8962493
 - 8962494
 - 8962495
-last_wake: 2026-12-11 04:28
+- 8998976
+last_wake: 2026-12-11 04:43
 next_id: 10
 backend: null
 model: null
@@ -184,3 +184,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-10 13:05  e008 8962492 (s1, 4.00 GPU-h, step 163/488, ckpt-160, 87.39 s/step) & 8962493 (s2, 4.01 GPU-h, step 327/488, ckpt-320, 85.56 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00097, steps 261-320 lm_loss 0.7774 vs MLP 0.9219 [-0.1445] & v1 0.9463 [-0.1688], rate 0.24983, bl 0.0, delta_z_std 1.289, logits_std 2.536, struct_scale 1.5032, implied r(prior,dz) +0.65, med grad_norm 0.379, max 7.65, lora_grad 0.334; figures/loss_curves.png updated); waiting on 8962494,8962495
 2026-12-11 04:06  e008 8962494 (s3, 4.01 GPU-h, step 485/488, ckpt-480, 86.62 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00325, steps 431-480 lm_loss 0.7758 vs MLP 0.9197 [-0.1439] & v1 0.9433 [-0.1675], rate 0.24983, bl 0.0, delta_z_std 1.412, logits_std 2.657, struct_scale 1.5033, implied r(prior,dz) +0.66, seg3 med/max grad_norm 0.380/1.38 [0 spikes >2], bp/lora 0.237/0.333; figures/loss_curves.png updated); waiting on 8962495 (running ~step 485/488)
 2026-12-11 04:28  e008 done (8962495 COMPLETED 0.21 GPU-h, 12.23 GPU-h total, step 488/488, RNG resume & root weights verified, last50 lm_loss 0.7800 vs MLP 0.9242 [-0.1442] & v1 0.9484 [-0.1684], all488 0.7887 [-0.1579 vs MLP], rate 0.24983, delta_z_std 1.412, logits_std 2.657, struct_scale 1.5033, implied r +0.661, head_weight_norm 0.1057; figures/loss_curves.png finalized); e009 submitted 8998976,8998977,8998978,8998979,8998980 @ ce9ea2d (32+32 v2 probe + NLL sweep + eval-smoke gating topk & two_tailed MMBench + DocVQA gate evals, est ~3.9 GPU-h)
+2026-12-11 04:43  e009 8998976 (e009_probe) done PASS (0.04 GPU-h, 149s; both topk & two_tailed eval-smoke PASS 3905->976 tok; 32+32 probe prob_std 0.330/0.335, r_grad +0.820/+0.814, topk lift 3.09x/3.08x [flat-bg 8.0%/12.9%] vs 2t 1.78x/1.86x [47.5%/50.9%], delta_z_std 1.46/1.32; frozen-base 4x NLL driptf_v2_ckpt=2.0222 DocVQA [-0.111 vs step-0 prior, -0.114 vs ToMe 2.1365, -0.466 vs MLP 2.4882] & 1.8360 MMBench [-0.012 vs ToMe, -0.068 vs MLP]; figures/boundary_maps.png updated); waiting on running evals 8998977,8998978 (MMBench ~40%), 8998979,8998980 (DocVQA ~11%)

@@ -8,10 +8,14 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 29.51
+spent_gpu_hours: 29.64
 max_jobs_in_flight: 6
 jobs:
-- 8962495
+- 8998976
+- 8998977
+- 8998978
+- 8998979
+- 8998980
 jobs_archived:
 - 8945058
 - 8945059
@@ -43,8 +47,9 @@ jobs_archived:
 - 8962492
 - 8962493
 - 8962494
-last_wake: 2026-12-11 04:06
-next_id: 9
+- 8962495
+last_wake: 2026-12-11 04:28
+next_id: 10
 backend: null
 model: null
 effort: null
@@ -178,3 +183,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-09 14:25  e005 done (8960702_0 topk DocVQA_VAL=9.66% [1.45 GPU-h], 8960703_0 two_tailed DocVQA_VAL=36.42% [1.49 GPU-h], n=5349; e005 total 3.87 GPU-h; confirms anti-detail collapse below Random+SFT 17.28% and +26.77 two_tailed rescue; figures/score_vs_ratio.png generated); waiting on e008 Branch B 4x v2 chain 8962492,8962493,8962494,8962495 (8962492 PD est 19:07)
 2026-12-10 13:05  e008 8962492 (s1, 4.00 GPU-h, step 163/488, ckpt-160, 87.39 s/step) & 8962493 (s2, 4.01 GPU-h, step 327/488, ckpt-320, 85.56 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00097, steps 261-320 lm_loss 0.7774 vs MLP 0.9219 [-0.1445] & v1 0.9463 [-0.1688], rate 0.24983, bl 0.0, delta_z_std 1.289, logits_std 2.536, struct_scale 1.5032, implied r(prior,dz) +0.65, med grad_norm 0.379, max 7.65, lora_grad 0.334; figures/loss_curves.png updated); waiting on 8962494,8962495
 2026-12-11 04:06  e008 8962494 (s3, 4.01 GPU-h, step 485/488, ckpt-480, 86.62 s/step) TIMEOUT exit=0:0 healthy (RNG resume verified max_diff 0.00325, steps 431-480 lm_loss 0.7758 vs MLP 0.9197 [-0.1439] & v1 0.9433 [-0.1675], rate 0.24983, bl 0.0, delta_z_std 1.412, logits_std 2.657, struct_scale 1.5033, implied r(prior,dz) +0.66, seg3 med/max grad_norm 0.380/1.38 [0 spikes >2], bp/lora 0.237/0.333; figures/loss_curves.png updated); waiting on 8962495 (running ~step 485/488)
+2026-12-11 04:28  e008 done (8962495 COMPLETED 0.21 GPU-h, 12.23 GPU-h total, step 488/488, RNG resume & root weights verified, last50 lm_loss 0.7800 vs MLP 0.9242 [-0.1442] & v1 0.9484 [-0.1684], all488 0.7887 [-0.1579 vs MLP], rate 0.24983, delta_z_std 1.412, logits_std 2.657, struct_scale 1.5033, implied r +0.661, head_weight_norm 0.1057; figures/loss_curves.png finalized); e009 submitted 8998976,8998977,8998978,8998979,8998980 @ ce9ea2d (32+32 v2 probe + NLL sweep + eval-smoke gating topk & two_tailed MMBench + DocVQA gate evals, est ~3.9 GPU-h)

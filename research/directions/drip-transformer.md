@@ -8,7 +8,7 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 34.4
+spent_gpu_hours: 35.67
 max_jobs_in_flight: 6
 jobs:
 - 8999292
@@ -56,7 +56,7 @@ jobs_archived:
 - 8998980
 - 8999290
 - 8999291
-last_wake: 2026-12-11 08:06
+last_wake: 2026-12-11 08:23
 next_id: 13
 backend: null
 model: null
@@ -197,3 +197,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-11 06:04  e009 8998980 (e009_doc_2t, DocVQA_VAL, n=5349) done (1.51 GPU-h, 01:30:21; two_tailed 56.17% [+0.21 vs MLP-DRIP 4x 55.96%, +19.75 vs v1 two_tailed 36.42%, +38.89 vs Random+SFT 17.28%]; figures/score_vs_ratio.png updated); waiting on running DocVQA_VAL topk eval 8998979 (~91% done)
 2026-12-11 07:48  e009 done (8998979_0 topk DocVQA_VAL=74.77% [1.67 GPU-h, +18.81 vs MLP-DRIP 55.96%, +7.76 vs ToMe 67.01%, +18.60 vs 2t 56.17%]; e009 total 4.19 GPU-h; primary 4x gate PASSED cleanly on both MMBench 70.96% & DocVQA 74.77%; figures/score_vs_ratio.png finalized); e010 submitted 8999292,8999293 @ 13dbf63 (remaining 6 benchmarks at 4x topk: MME/MMMU/RWQA/OCRBench/ChartQA array on debug-nextgen + TextVQA on nextgen, est ~2.25 GPU-h); e011 submitted 8999290,8999291 @ 13dbf63 (2x & 8x 3-step SFT_drip_tf.sh Tier-2 smokes on debug-nextgen, est ~0.17 GPU-h)
 2026-12-11 08:06  e011 done PASS (8999290 2x 0.090 GPU-h: 88.48 s/step, steps 1-3 mean lm_loss 0.8874, rate 0.49997, max grad 1.17, lora/bp 0.92/0.18, root weights PASS; 8999291 8x 0.091 GPU-h: 89.08 s/step, mean lm_loss 1.0620, rate 0.12473, max grad 1.27, lora/bp 0.89/0.40, root weights PASS; e011 total 0.18 GPU-h); e012 submitted 8999316,8999317,8999318,8999319 @ 42083d4 (.sha/42083d4, nextgen 4 x 4h 2x full 488-step v2 training chain, est ~12.5 GPU-h); waiting on 8999292,8999293 (e010 4x remaining 6 benchmarks) & 8999316..8999319 (e012 2x chain)
+2026-12-11 08:23  e010 partial 3/6 done (8999292_0 MME=1455.65 [0.26h, +11.1 vs MLP, +28.2 vs ToMe], 8999292_1 MMMU=46.33% [0.14h, +1.66 vs MLP, -0.23 vs ToMe], 8999292_2 RealWorldQA=56.60% [0.09h, +2.09 vs MLP, -0.39 vs ToMe] — beats MLP-DRIP on all 4 general-VQA benchmarks); waiting on 8999292_3 (OCRBench ~83%), 8999292_4 (ChartQA ~39%), 8999293_0 (TextVQA ~59%) & e012 8999316..8999319 (seg 1 healthy at step 11/488, 87.5 s/step, rate 0.500)

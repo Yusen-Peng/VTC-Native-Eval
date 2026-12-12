@@ -8,12 +8,11 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 64.76
+spent_gpu_hours: 66.46
 max_jobs_in_flight: 6
 jobs:
 - 9015886
 - 9015887
-- 9015888
 - 9015889
 jobs_archived:
 - 8945058
@@ -66,7 +65,8 @@ jobs_archived:
 - 9003265
 - 9015884
 - 9015885
-last_wake: 2026-12-12 11:04
+- 9015888
+last_wake: 2026-12-12 11:22
 next_id: 16
 backend: null
 model: null
@@ -219,3 +219,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-12 10:02  e014 partial: 9015884 (e014_gate) done PASS (0.012 GPU-h, 42s; strict 2x/8x LoRA+drip_transformer.bin load, exact 3905->1952 & 3905->488 tok, 2x DocVQA sample exact match '0.28', unlocked e014/e015 arrays) & 9015885_1 (2x MMMU_DEV_VAL, n=1050) done (0.146 GPU-h, 8m44s; val=47.33% [+0.11 vs MLP 2x 47.22%, +1.00 vs v2 4x 46.33%, -1.34 vs ToMe 2x 48.67%]); waiting on 9015885 (_0 MME ~70%, _2 RWQA ~30%, _3 OCRBench), 9015886, 9015887 (e014 2x) & 9015888, 9015889 (e015 8x)
 2026-12-12 10:43  e014 partial 4/8 done (9015885 complete, 0.791 GPU-h total: MME=1566.20 [0.255h, OCR=200/200, +28.2 vs MLP 2x, +15.0 vs ToMe 2x, +0.5 vs 1x], MMMU=47.33%, RWQA=61.05% [0.089h, +1.71 vs MLP 2x, -1.17 vs ToMe 2x], OCRBench=56.6 [0.302h, +16.0 vs MLP 2x 40.6, +11.6 vs ToMe 2x 45.0]) & e015 partial 3/8 done (9015888_0 MMBench=61.68% [0.453h, ocr=69.23%, +1.71 vs MLP 8x 59.97%, +3.69 vs ToMe 8x 57.99%], 9015888_1 MME=1281.05 [0.256h, +15.3 vs MLP 8x 1265.8, +130.0 vs ToMe 8x 1151.1], 9015888_2 MMMU=45.22% [0.147h, +1.89 vs MLP 8x 43.33%, +1.44 vs ToMe 8x 43.78%]; figures/score_vs_ratio.png updated); waiting on 9015886 (2x MMBench/ChartQA/TextVQA running), 9015887 (2x DocVQA pending), 9015888 (_3 RWQA/_4 OCRBench running, _5 ChartQA pending), 9015889 (8x TextVQA/DocVQA pending)
 2026-12-12 11:04  e014 partial 5/8 done (9015886_0 MMBench=73.80% [0.479h, ocr=69.23%, +5.08 vs MLP 2x topk, -0.77 vs ToMe 2x, -1.28 vs MLP 2x 2t]) & e015 partial 5/8 done (9015888_3 RWQA=51.76% [0.097h, +1.83 vs MLP 8x 49.93%, +0.39 vs ToMe 8x 51.37%], 9015888_4 OCRBench=12.3 [0.224h, +7.1 [2.37x] vs MLP 8x 5.2, +5.5 [1.81x] vs ToMe 8x 6.8, +0.7 vs MLP 4x 11.6] — 5/5 clean sweep over MLP & ToMe at 8x; figures/score_vs_ratio.png updated); waiting on 6 running tasks: 9015886 (_1 2x ChartQA ~91%, _2 2x TextVQA ~52%), 9015887 (_0 2x DocVQA ~3%), 9015888 (_5 8x ChartQA ~53%), 9015889 (_0 8x TextVQA ~37%, _1 8x DocVQA ~3%)
+2026-12-12 11:22  e014 partial 6/8 done (9015886_1 ChartQA=79.16% [0.542h, human 65.52% / aug 92.80%, +11.04 vs MLP 2x 2t 68.12%, +41.08 vs MLP 2x topk, -1.08 vs ToMe 2x 80.24%, 97.7% of 1x 81.00%]) & e015 partial 6/8 done (9015888 complete & archived, 1.738h total: 9015888_5 ChartQA=44.96% [0.562h, human 34.72% / aug 55.20%, +21.24 [+89.5%] vs MLP 8x 23.72%, +0.88 vs MLP 4x 44.08%, -3.60 vs ToMe 8x 48.56%] — 8x now beats MLP 4x on 3 benchmarks: MMMU/OCRBench/ChartQA; figures/score_vs_ratio.png updated); waiting on final 4 running tasks: 9015886_2 (2x TextVQA ~90%), 9015887_0 (2x DocVQA ~22%), 9015889_0 (8x TextVQA ~76%), 9015889_1 (8x DocVQA ~25%)

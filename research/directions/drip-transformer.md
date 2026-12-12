@@ -8,10 +8,9 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 61.03
+spent_gpu_hours: 62.81
 max_jobs_in_flight: 6
 jobs:
-- 9015885
 - 9015886
 - 9015887
 - 9015888
@@ -66,7 +65,8 @@ jobs_archived:
 - 8999319
 - 9003265
 - 9015884
-last_wake: 2026-12-12 10:02
+- 9015885
+last_wake: 2026-12-12 10:43
 next_id: 16
 backend: null
 model: null
@@ -217,3 +217,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-11 21:44  e013 9002723 (e013_v2_8x_s3) TIMEOUT exit=0:0 (4.00 GPU-h, step 483/488, ckpt-480 saved, 87.67 s/step, RNG resume verified max_diff 0.00339, steps 431-480 lm_loss 0.8681 vs MLP 8x 1.0174 [-0.1493] & 4x e008 0.7758 [+0.0923], r=0.9374, rate 0.12475, bl 0.0, dz 0.962 mean [s480 1.108, logits_std 2.299, struct_scale 1.50631], implied r +0.496 [s480 +0.536], seg3 med/max grad 0.498/10.063 [5 clipped BP spikes >2], bp/lora 0.408/0.350; figures/loss_curves.png updated); waiting on 8999319 (e012 2x seg 4, 8 steps left) & 9003265 (e013 8x seg 4, 8 steps left)
 2026-12-12 09:49  e012 done (8999319 COMPLETED 0.216 GPU-h, 12.23 GPU-h total, step 488/488, 87.91 s/step, RNG resume max_diff 0.00037, root weights PASS, last50 lm_loss 0.7283 [-0.0517 vs 4x e008, -0.1959 vs MLP 4x], all488 0.7322, rate 0.49997, max grad 1.352 [0 spikes >2], dz 1.163, r +0.751, head_w 0.0752) & e013 done (9003265 COMPLETED 0.211 GPU-h, 12.23 GPU-h total, step 488/488, 87.72 s/step, RNG resume max_diff 0.00190, root weights PASS, last50 lm_loss 0.8726 [-0.1491 vs MLP 8x, -0.0516 vs MLP 4x, +0.0926 vs 4x e008], all488 0.8859, rate 0.12475, dz 1.129, r +0.536, head_w 0.1278; figures/loss_curves.png finalized); e014 submitted 9015884,9015885,9015886,9015887 & e015 submitted 9015888,9015889 @ 72d1b12 (shared debug-nextgen 2x+8x eval-smoke gate 9015884 afterok-gating full 8-bench evals for 2x & 8x, est ~9.0-12.2 GPU-h within 19.33 GPU-h remaining)
 2026-12-12 10:02  e014 partial: 9015884 (e014_gate) done PASS (0.012 GPU-h, 42s; strict 2x/8x LoRA+drip_transformer.bin load, exact 3905->1952 & 3905->488 tok, 2x DocVQA sample exact match '0.28', unlocked e014/e015 arrays) & 9015885_1 (2x MMMU_DEV_VAL, n=1050) done (0.146 GPU-h, 8m44s; val=47.33% [+0.11 vs MLP 2x 47.22%, +1.00 vs v2 4x 46.33%, -1.34 vs ToMe 2x 48.67%]); waiting on 9015885 (_0 MME ~70%, _2 RWQA ~30%, _3 OCRBench), 9015886, 9015887 (e014 2x) & 9015888, 9015889 (e015 8x)
+2026-12-12 10:43  e014 partial 4/8 done (9015885 complete, 0.791 GPU-h total: MME=1566.20 [0.255h, OCR=200/200, +28.2 vs MLP 2x, +15.0 vs ToMe 2x, +0.5 vs 1x], MMMU=47.33%, RWQA=61.05% [0.089h, +1.71 vs MLP 2x, -1.17 vs ToMe 2x], OCRBench=56.6 [0.302h, +16.0 vs MLP 2x 40.6, +11.6 vs ToMe 2x 45.0]) & e015 partial 3/8 done (9015888_0 MMBench=61.68% [0.453h, ocr=69.23%, +1.71 vs MLP 8x 59.97%, +3.69 vs ToMe 8x 57.99%], 9015888_1 MME=1281.05 [0.256h, +15.3 vs MLP 8x 1265.8, +130.0 vs ToMe 8x 1151.1], 9015888_2 MMMU=45.22% [0.147h, +1.89 vs MLP 8x 43.33%, +1.44 vs ToMe 8x 43.78%]; figures/score_vs_ratio.png updated); waiting on 9015886 (2x MMBench/ChartQA/TextVQA running), 9015887 (2x DocVQA pending), 9015888 (_3 RWQA/_4 OCRBench running, _5 ChartQA pending), 9015889 (8x TextVQA/DocVQA pending)

@@ -8,7 +8,7 @@ cluster: ascend
 status: active
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 67.46
+spent_gpu_hours: 68.12
 max_jobs_in_flight: 6
 jobs:
 - 9015887
@@ -66,7 +66,7 @@ jobs_archived:
 - 9015885
 - 9015888
 - 9015886
-last_wake: 2026-12-12 11:42
+last_wake: 2026-12-12 12:02
 next_id: 16
 backend: null
 model: null
@@ -221,3 +221,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-12 11:04  e014 partial 5/8 done (9015886_0 MMBench=73.80% [0.479h, ocr=69.23%, +5.08 vs MLP 2x topk, -0.77 vs ToMe 2x, -1.28 vs MLP 2x 2t]) & e015 partial 5/8 done (9015888_3 RWQA=51.76% [0.097h, +1.83 vs MLP 8x 49.93%, +0.39 vs ToMe 8x 51.37%], 9015888_4 OCRBench=12.3 [0.224h, +7.1 [2.37x] vs MLP 8x 5.2, +5.5 [1.81x] vs ToMe 8x 6.8, +0.7 vs MLP 4x 11.6] — 5/5 clean sweep over MLP & ToMe at 8x; figures/score_vs_ratio.png updated); waiting on 6 running tasks: 9015886 (_1 2x ChartQA ~91%, _2 2x TextVQA ~52%), 9015887 (_0 2x DocVQA ~3%), 9015888 (_5 8x ChartQA ~53%), 9015889 (_0 8x TextVQA ~37%, _1 8x DocVQA ~3%)
 2026-12-12 11:22  e014 partial 6/8 done (9015886_1 ChartQA=79.16% [0.542h, human 65.52% / aug 92.80%, +11.04 vs MLP 2x 2t 68.12%, +41.08 vs MLP 2x topk, -1.08 vs ToMe 2x 80.24%, 97.7% of 1x 81.00%]) & e015 partial 6/8 done (9015888 complete & archived, 1.738h total: 9015888_5 ChartQA=44.96% [0.562h, human 34.72% / aug 55.20%, +21.24 [+89.5%] vs MLP 8x 23.72%, +0.88 vs MLP 4x 44.08%, -3.60 vs ToMe 8x 48.56%] — 8x now beats MLP 4x on 3 benchmarks: MMMU/OCRBench/ChartQA; figures/score_vs_ratio.png updated); waiting on final 4 running tasks: 9015886_2 (2x TextVQA ~90%), 9015887_0 (2x DocVQA ~22%), 9015889_0 (8x TextVQA ~76%), 9015889_1 (8x DocVQA ~25%)
 2026-12-12 11:42  e014 partial 7/8 done (9015886 complete & archived, 1.942h total: 9015886_2 TextVQA=68.93% [0.920h, n=5000, +9.99 vs MLP 2x 2t 58.94%, +36.05 vs MLP 2x topk, +2.58 vs ToMe 2x 66.35%, 93.2% of 1x 73.94%; 6-pct avg 64.48% vs ToMe 62.84% / MLP 58.22%]) & e015 partial 7/8 done (9015889_0 TextVQA=42.52% [0.874h, n=5000, +20.04 [+89.1%] vs MLP 8x 22.48%, +12.62 [+42.2%] vs ToMe 8x 29.90%, +2.24 vs MLP 4x 40.28% — 7-for-7 sweep over MLP 8x, 6-for-7 over ToMe 8x, beats MLP 4x on 4 benchmarks: MMMU/TextVQA/OCRBench/ChartQA; figures/score_vs_ratio.png updated); waiting on final 2 running tasks: 9015887_0 (2x DocVQA ~43%), 9015889_1 (8x DocVQA ~47%)
+2026-12-12 12:02  e015 9015889_0 (8x TextVQA=42.52%, 0.874h) already recorded in 11:42 wake (re-verified clean); no new jobs submitted; waiting on final 2 running DocVQA tasks: 9015887_0 (2x DocVQA 63% [3344/5349], 1h03m elapsed, ~35-42m left) & 9015889_1 (8x DocVQA 68% [3641/5349], 1h03m elapsed, ~21-25m left)

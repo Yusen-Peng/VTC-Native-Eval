@@ -1366,64 +1366,7 @@ def run_full_probe(args):
     eval_smoke_results = {}
     if args.eval_smoke:
         assert first_docvqa_sample is not None
-        from peft import PeftModel
-        from vlmeval.config import supported_VLM
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            img_path = os.path.join(tmpdir, "docvqa_0.png")
-            first_docvqa_sample["image"].save(img_path)
-            q = first_docvqa_sample["question"]
-            gt = first_docvqa_sample["answer"]
-
-            key_prefix = "NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-v2-4x" if args.driptf_v2 else "NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-4x"
-            for model_key, expected_mode in (
-                (f"{key_prefix}-topk", "topk"),
-                (f"{key_prefix}-twotailed", "two_tailed"),
-            ):
-                assert model_key in supported_VLM, f"Missing config.py key {model_key}"
-                print(f"[eval-smoke] loading {model_key} ...", flush=True)
-                vlm = supported_VLM[model_key]()
-                comp = vlm.model.compressor
-                actual_mode = comp.boundary_predictor.inference_mode
-                assert actual_mode == expected_mode, f"Expected mode {expected_mode}, got {actual_mode}"
-                if args.driptf_v2:
-                    assert comp.boundary_predictor.struct_prior == "nbr_l2_2d", (
-                        f"Expected v2 struct_prior='nbr_l2_2d', got {comp.boundary_predictor.struct_prior!r}"
-                    )
-                    assert comp.pool_mode == "weighted", (
-                        f"Expected v2 pool_mode='weighted', got {comp.pool_mode!r}"
-                    )
-                assert isinstance(vlm.model.language_model, PeftModel), (
-                    f"Expected PeftModel LoRA, got {type(vlm.model.language_model)}"
-                )
-
-                resp = vlm.generate(
-                    [{"type": "image", "value": img_path}, {"type": "text", "value": q}],
-                    dataset="DocVQA_VAL",
-                )
-                assert isinstance(resp, str) and len(resp.strip()) > 0, f"Empty response for {model_key}"
-                kept = comp.last_kept_indices
-                soft = comp.last_soft_boundaries
-                assert kept is not None and soft is not None
-                T = int(soft.shape[-1])
-                expected_k = max(1, min(int(T * args.ratio), T))
-                assert int(kept.numel()) == expected_k, (
-                    f"Token budget mismatch for {model_key}: got {kept.numel()}, expected {expected_k} (T={T})"
-                )
-                eval_smoke_results[model_key] = {
-                    "inference_mode": actual_mode,
-                    "native_tokens": T,
-                    "compressed_tokens": int(kept.numel()),
-                    "question": q,
-                    "ground_truth": gt,
-                    "response": resp,
-                }
-                print(
-                    f"[eval-smoke] PASS {model_key}: T={T}->{kept.numel()} tok | Q={q!r} | A={resp!r} (GT={gt!r})",
-                    flush=True,
-                )
-                del vlm
-                torch.cuda.empty_cache()
+        eval_smoke_results = run_eval_smoke_models(args, first_docvqa_sample)
 
     result["elapsed_sec"] = round(time.time() - t0, 2)
     result["eval_smoke"] = eval_smoke_results
@@ -1436,6 +1379,109 @@ def run_full_probe(args):
 
     print("\n===== SUMMARY =====")
     print(json.dumps(result["summary"], indent=2))
+
+
+def run_eval_smoke_models(args, first_docvqa_sample):
+    from peft import PeftModel
+    from vlmeval.config import supported_VLM
+
+    if args.eval_smoke_models:
+        model_specs = []
+        for raw_key in args.eval_smoke_models.split(","):
+            key = raw_key.strip()
+            if not key:
+                continue
+            expected_mode = "two_tailed" if key.endswith("-twotailed") else "topk"
+            model_specs.append((key, expected_mode))
+    else:
+        ratio_tag = f"{int(round(1.0 / args.ratio))}x"
+        key_prefix = (
+            f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-v2-{ratio_tag}"
+            if args.driptf_v2
+            else f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-{ratio_tag}"
+        )
+        model_specs = [
+            (f"{key_prefix}-topk", "topk"),
+            (f"{key_prefix}-twotailed", "two_tailed"),
+        ]
+    assert len(model_specs) > 0, "No model keys resolved for --eval-smoke"
+
+    eval_smoke_results = {}
+    with tempfile.TemporaryDirectory() as tmpdir:
+        img_path = os.path.join(tmpdir, "docvqa_0.png")
+        first_docvqa_sample["image"].save(img_path)
+        q = first_docvqa_sample["question"]
+        gt = first_docvqa_sample["answer"]
+
+        for model_key, expected_mode in model_specs:
+            assert model_key in supported_VLM, f"Missing config.py key {model_key}"
+            print(f"[eval-smoke] loading {model_key} ...", flush=True)
+            vlm = supported_VLM[model_key]()
+            comp = vlm.model.compressor
+            actual_mode = comp.boundary_predictor.inference_mode
+            assert actual_mode == expected_mode, f"Expected mode {expected_mode}, got {actual_mode}"
+            if args.driptf_v2:
+                assert comp.boundary_predictor.struct_prior == "nbr_l2_2d", (
+                    f"Expected v2 struct_prior='nbr_l2_2d', got {comp.boundary_predictor.struct_prior!r}"
+                )
+                assert comp.pool_mode == "weighted", (
+                    f"Expected v2 pool_mode='weighted', got {comp.pool_mode!r}"
+                )
+            assert isinstance(vlm.model.language_model, PeftModel), (
+                f"Expected PeftModel LoRA, got {type(vlm.model.language_model)}"
+            )
+
+            resp = vlm.generate(
+                [{"type": "image", "value": img_path}, {"type": "text", "value": q}],
+                dataset="DocVQA_VAL",
+            )
+            assert isinstance(resp, str) and len(resp.strip()) > 0, f"Empty response for {model_key}"
+            kept = comp.last_kept_indices
+            soft = comp.last_soft_boundaries
+            assert kept is not None and soft is not None
+            T = int(soft.shape[-1])
+            expected_ratio = float(comp.compression_ratio)
+            expected_k = max(1, min(int(T * expected_ratio), T))
+            assert int(kept.numel()) == expected_k, (
+                f"Token budget mismatch for {model_key}: got {kept.numel()}, expected {expected_k} (T={T}, ratio={expected_ratio})"
+            )
+            eval_smoke_results[model_key] = {
+                "compression_ratio": expected_ratio,
+                "inference_mode": actual_mode,
+                "struct_scale": float(comp.boundary_predictor.struct_scale.detach().float().item()),
+                "native_tokens": T,
+                "compressed_tokens": int(kept.numel()),
+                "question": q,
+                "ground_truth": gt,
+                "response": resp,
+            }
+            print(
+                f"[eval-smoke] PASS {model_key}: T={T}->{kept.numel()} tok (ratio={expected_ratio}) | Q={q!r} | A={resp!r} (GT={gt!r})",
+                flush=True,
+            )
+            del vlm
+            torch.cuda.empty_cache()
+    return eval_smoke_results
+
+
+def run_eval_smoke_only(args):
+    t0 = time.time()
+    tsv_path = os.path.join(args.lmudata, "DocVQA_VAL.tsv")
+    samples = load_tsv_samples(tsv_path, 1)
+    assert len(samples) > 0, f"No samples loaded from {tsv_path}"
+    eval_smoke_results = run_eval_smoke_models(args, samples[0])
+    result = {
+        "eval_smoke_only": True,
+        "driptf_v2": bool(args.driptf_v2),
+        "elapsed_sec": round(time.time() - t0, 2),
+        "eval_smoke": eval_smoke_results,
+    }
+    if args.out_json:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out_json)), exist_ok=True)
+        with open(args.out_json, "w") as f:
+            json.dump(result, f, indent=2)
+        print(f"[eval-smoke] saved JSON to {args.out_json}", flush=True)
+    print(json.dumps(result, indent=2), flush=True)
 
 
 def main():
@@ -1460,6 +1506,8 @@ def main():
     ap.add_argument("--out-json", default="")
     ap.add_argument("--out-png", default="")
     ap.add_argument("--eval-smoke", action="store_true")
+    ap.add_argument("--eval-smoke-only", action="store_true")
+    ap.add_argument("--eval-smoke-models", default="")
     ap.add_argument("--branch-b-diag", action="store_true")
     ap.add_argument("--v2-nll-sweep", action="store_true")
     ap.add_argument("--driptf-v2", action="store_true")
@@ -1470,6 +1518,8 @@ def main():
 
     if args.unit_test:
         run_unit_test()
+    elif args.eval_smoke_only:
+        run_eval_smoke_only(args)
     else:
         run_full_probe(args)
 

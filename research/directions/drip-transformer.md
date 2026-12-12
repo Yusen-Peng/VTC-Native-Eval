@@ -5,14 +5,12 @@ title: Does replacing DRIP/VLVLM's per-token MLP boundary predictor with a light
 project: vtc
 type: direction
 cluster: ascend
-status: active
+status: paused
 wake: on_jobs
 budget_gpu_hours: 80
-spent_gpu_hours: 68.12
+spent_gpu_hours: 69.24
 max_jobs_in_flight: 6
-jobs:
-- 9015887
-- 9015889
+jobs: []
 jobs_archived:
 - 8945058
 - 8945059
@@ -66,7 +64,9 @@ jobs_archived:
 - 9015885
 - 9015888
 - 9015886
-last_wake: 2026-12-12 12:02
+- 9015887
+- 9015889
+last_wake: 2026-12-12 12:46
 next_id: 16
 backend: null
 model: null
@@ -222,3 +222,4 @@ One line per wake, newest last. Format: `YYYY-MM-DD HH:MM  eNNN submitted <jobid
 2026-12-12 11:22  e014 partial 6/8 done (9015886_1 ChartQA=79.16% [0.542h, human 65.52% / aug 92.80%, +11.04 vs MLP 2x 2t 68.12%, +41.08 vs MLP 2x topk, -1.08 vs ToMe 2x 80.24%, 97.7% of 1x 81.00%]) & e015 partial 6/8 done (9015888 complete & archived, 1.738h total: 9015888_5 ChartQA=44.96% [0.562h, human 34.72% / aug 55.20%, +21.24 [+89.5%] vs MLP 8x 23.72%, +0.88 vs MLP 4x 44.08%, -3.60 vs ToMe 8x 48.56%] — 8x now beats MLP 4x on 3 benchmarks: MMMU/OCRBench/ChartQA; figures/score_vs_ratio.png updated); waiting on final 4 running tasks: 9015886_2 (2x TextVQA ~90%), 9015887_0 (2x DocVQA ~22%), 9015889_0 (8x TextVQA ~76%), 9015889_1 (8x DocVQA ~25%)
 2026-12-12 11:42  e014 partial 7/8 done (9015886 complete & archived, 1.942h total: 9015886_2 TextVQA=68.93% [0.920h, n=5000, +9.99 vs MLP 2x 2t 58.94%, +36.05 vs MLP 2x topk, +2.58 vs ToMe 2x 66.35%, 93.2% of 1x 73.94%; 6-pct avg 64.48% vs ToMe 62.84% / MLP 58.22%]) & e015 partial 7/8 done (9015889_0 TextVQA=42.52% [0.874h, n=5000, +20.04 [+89.1%] vs MLP 8x 22.48%, +12.62 [+42.2%] vs ToMe 8x 29.90%, +2.24 vs MLP 4x 40.28% — 7-for-7 sweep over MLP 8x, 6-for-7 over ToMe 8x, beats MLP 4x on 4 benchmarks: MMMU/TextVQA/OCRBench/ChartQA; figures/score_vs_ratio.png updated); waiting on final 2 running tasks: 9015887_0 (2x DocVQA ~43%), 9015889_1 (8x DocVQA ~47%)
 2026-12-12 12:02  e015 9015889_0 (8x TextVQA=42.52%, 0.874h) already recorded in 11:42 wake (re-verified clean); no new jobs submitted; waiting on final 2 running DocVQA tasks: 9015887_0 (2x DocVQA 63% [3344/5349], 1h03m elapsed, ~35-42m left) & 9015889_1 (8x DocVQA 68% [3641/5349], 1h03m elapsed, ~21-25m left)
+2026-12-12 12:46  e014 done (9015887_0 2x DocVQA_VAL=87.07% [1.691h, n=5349, +7.03 vs MLP 2x 2t 80.04%, +40.55 vs MLP topk, +0.94 vs ToMe 2x 86.13%, 96.9% of 1x]; e014 total 4.44h; 2x avg7=67.71% [+6.38 vs MLP, +1.54 vs ToMe], avg4_ocr=72.94% [+11.01 vs MLP, +3.51 vs ToMe]) & e015 done (9015889_1 8x DocVQA_VAL=47.18% [1.519h, n=5349, +18.52 vs MLP 8x 28.66%, +8.70 vs ToMe 8x 38.48%]; e015 total 4.13h; 8x avg7=43.66% [+10.33 vs MLP, +4.11 vs ToMe], avg4_ocr=36.74% [+16.72 vs MLP, +5.81 vs ToMe]; 8/8 sweep over MLP 8x, 7/8 over ToMe 8x); archived 9015887,9015889; finalized figures/score_vs_ratio.png & figures/pareto_flops_latency.png; paused: goal settled & backlog complete (all 24/24 cells across 2x/4x/8x complete, beats MLP-DRIP 23/24 & ToMe 16/24 at lower FLOPs; 69.24/80.00 GPU-h spent, 10.76 GPU-h left for user decision on merging vs optional 4x ablation)

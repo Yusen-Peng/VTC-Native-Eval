@@ -9,6 +9,7 @@ from transformers import Trainer
 from transformers.models.auto.modeling_auto import MODEL_FOR_CAUSAL_LM_MAPPING_NAMES
 from transformers.trainer import _is_peft_model
 from transformers.utils import logging
+from transformers import TrainerCallback
 from transformers.trainer import is_sagemaker_mp_enabled
 logger = logging.get_logger(__name__)
 
@@ -25,6 +26,29 @@ LLM_TRAINABLE_VTC_METHODS = ("llm_drip")
 
 # DRIP_LR = 1e-4
 DRIP_LR = 1e-3
+
+class FreezeBPCallback(TrainerCallback):
+    def __init__(self, freeze_after_steps):
+        self.freeze_after_steps = freeze_after_steps
+        self.frozen = False
+
+    def on_train_begin(self, args, state, control, **kwargs):
+        optimizer = kwargs["optimizer"]
+        if not any(g.get("is_bp_group", False) for g in optimizer.param_groups):
+            raise RuntimeError("No BP optimizer groups found!")
+    
+    def on_step_begin(self, args, state, control, **kwargs):
+        if state.global_step < self.freeze_after_steps:
+            return
+        
+        optimizer = kwargs["optimizer"]
+        for group in optimizer.param_groups:
+            if group.get("is_bp_group", False):
+                group["lr"] = 0.0
+        if not self.frozen:
+            if state.is_world_process_zero:
+                print(f"[Early Freeze] BP frozen after {state.global_step} steps.", flush=True)
+            self.frozen = True
     
 
 class LoRATrainer(Trainer):
@@ -35,6 +59,11 @@ class LoRATrainer(Trainer):
 
         self._llm_boundary_loss_sum = 0.0
         self._llm_boundary_loss_count = 0
+
+        # Early BP freezing
+        if self.args.freeze_bp_after_steps >= 0:
+            self.add_callback(FreezeBPCallback(self.args.freeze_bp_after_steps))
+
     def create_optimizer(self):
         opt_model = self.model_wrapped if is_sagemaker_mp_enabled() else self.model
 
@@ -218,6 +247,126 @@ class LoRATrainer(Trainer):
                         })
             self._llm_compressor_group_added = True
         return optimizer
+
+    # def create_optimizer(self):
+    #     optimizer = super().create_optimizer()
+    #     if getattr(self, "_vtc_groups_configured", False):
+    #         return optimizer
+
+    #     compressor_lr = self.args.compressor_learning_rate
+    #     llm_compressor_lr = self.args.llm_compressor_learning_rate
+    #     freeze_bp = self.args.freeze_bp_after_steps >= 0
+
+    #     compressor = getattr(self.model, "compressor", None)
+
+    #     # Encoder-stage compressor parameters
+    #     compressor_ids = (
+    #         {id(p) for p in compressor.parameters()}
+    #         if compressor is not None
+    #         else set()
+    #     )
+
+    #     # Encoder-stage boundary predictor parameters
+    #     bp_ids = set()
+
+    #     if freeze_bp:
+    #         bp = getattr(compressor, "boundary_predictor", None)
+
+    #         if bp is None:
+    #             raise RuntimeError(
+    #                 "Early freezing requires a boundary predictor."
+    #             )
+
+    #         bp_ids = {
+    #             id(p) for p in bp.parameters()
+    #             if p.requires_grad
+    #         }
+
+    #         if not bp_ids:
+    #             raise RuntimeError("No trainable BP parameters found.")
+
+    #     # LLM-stage compressor parameters
+    #     llm_compressor_ids = set()
+
+    #     if llm_compressor_lr is not None:
+    #         language_model = self.model.language_model
+
+    #         if _is_peft_model(language_model):
+    #             language_model = language_model.get_base_model()
+
+    #         llm_compressor = getattr(
+    #             language_model.model, "llm_compressor", None
+    #         )
+
+    #         if llm_compressor is not None:
+    #             llm_compressor_ids = {
+    #                 id(p) for p in llm_compressor.parameters()
+    #             }
+
+    #     new_groups = []
+
+    #     for group in optimizer.param_groups:
+    #         buckets = {
+    #             "default": [],
+    #             "compressor": [],
+    #             "llm_compressor": [],
+    #             "bp": [],
+    #         }
+
+    #         for p in group["params"]:
+    #             pid = id(p)
+
+    #             if pid in bp_ids:
+    #                 buckets["bp"].append(p)
+
+    #             elif pid in compressor_ids and compressor_lr is not None:
+    #                 buckets["compressor"].append(p)
+
+    #             elif pid in llm_compressor_ids:
+    #                 buckets["llm_compressor"].append(p)
+
+    #             else:
+    #                 buckets["default"].append(p)
+
+    #         for name, params in buckets.items():
+    #             if not params:
+    #                 continue
+
+    #             new_group = {
+    #                 **group,
+    #                 "params": params,
+    #                 "is_bp_group": name == "bp",
+    #             }
+
+    #             if name in ("bp", "compressor"):
+    #                 if compressor_lr is not None:
+    #                     new_group["lr"] = compressor_lr
+
+    #             elif name == "llm_compressor":
+    #                 new_group["lr"] = llm_compressor_lr
+
+    #             new_groups.append(new_group)
+
+    #     optimizer.param_groups[:] = new_groups
+    #     self._vtc_groups_configured = True
+
+    #     # Verify optimizer groups
+    #     if self.args.process_index == 0:
+    #         print("\n========== OPTIMIZER GROUPS ==========")
+
+    #         for i, group in enumerate(optimizer.param_groups):
+    #             print(
+    #                 f"Group {i}: "
+    #                 f"lr={group['lr']:.2e}, "
+    #                 f"weight_decay={group['weight_decay']}, "
+    #                 f"is_bp={group['is_bp_group']}, "
+    #                 f"tensors={len(group['params'])}",
+    #                 flush=True,
+    #             )
+
+    #         print("======================================\n")
+
+    #     return optimizer
 
     def _save_compressor(self, output_dir):
         model = self.accelerator.unwrap_model(self.model)

@@ -104,6 +104,14 @@ class TrainingArguments(HfTrainingArguments):
         },
     )
 
+    freeze_bp_after_steps: int = field(
+        default=-1,
+        metadata={
+            "help": "Freeze boundary predictor after N optimizer steps. "
+                    "-1 disables freezing."
+        },
+    )
+
     def __post_init__(self):
         super().__post_init__()
         if self.lr_scheduler_type == "cosine_with_min_lr":

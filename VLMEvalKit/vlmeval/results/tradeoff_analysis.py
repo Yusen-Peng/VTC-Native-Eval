@@ -2,14 +2,19 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 """
-cd VLMEvalKit/vlmeval/results
 module load miniconda3/24.1.2-py310
 conda activate neo
+
+
+cd VLMEvalKit/vlmeval/results
 python tradeoff_analysis.py
 """
 
-baseline_model = "NEO-2B-SFT" # NEO-2B-SFT or NEO-9B-SFT
-csv_path = "results_2B.csv"
+# baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
+# csv_path = "results_2B.csv"
+
+baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
+csv_path = "results_9B.csv"
 
 coarse_benchmarks = [
     "MMBench",
@@ -258,8 +263,8 @@ plot_performance(
 )
 
 
-plot_performance(
-    x_col="docvqa_latency_ms",
-    xlabel="DocVQA Latency (ms)",
-    filename=f"training_free_docvqa_latency_{baseline_model}",
-)
+# plot_performance(
+#     x_col="docvqa_latency_ms",
+#     xlabel="DocVQA Latency (ms)",
+#     filename=f"training_free_docvqa_latency_{baseline_model}",
+# )

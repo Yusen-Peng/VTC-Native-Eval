@@ -1,6 +1,6 @@
 #!/bin/bash
-#SBATCH --job-name=NEO_continue_SFT_9B_DRIP_2x_detach_before_sampling
-#SBATCH --output=NEO_continue_SFT_9B_DRIP_2x_detach_before_sampling.log
+#SBATCH --job-name=NEO_continue_SFT_9B_DRIP_2x_sym_merge_downsample
+#SBATCH --output=NEO_continue_SFT_9B_DRIP_2x_sym_merge_downsample.log
 #SBATCH --account=PAS2836
 #SBATCH --partition=nextgen
 #SBATCH --nodes=1
@@ -37,7 +37,7 @@ entry_file="./neo/train/train.py"
 
 datasets="llava_665k%10"
 
-run_name="NEO_continue_SFT_9B_DRIP_2x_detach_before_sampling"
+run_name="NEO_continue_SFT_9B_DRIP_2x_sym_merge_downsample"
 output_dir="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/${run_name}"
 
 args=(

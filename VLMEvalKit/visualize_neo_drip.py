@@ -19,15 +19,11 @@ python visualize_neo_drip.py --dataset docvqa
 MODEL_BASE = "Paranioar/NEO1_0-9B-SFT"
 
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x/drip.bin"
-# Encoder-stage VLVLM
+
+
+
+# Encoder-stage VLVLM (baseline)
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_4x/checkpoint-10/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_8x/checkpoint-10/drip.bin"
-
-
-DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_detach_before_sampling/checkpoint-30/drip.bin"
-
-
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_4x/drip.bin"
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_8x/drip.bin"
 

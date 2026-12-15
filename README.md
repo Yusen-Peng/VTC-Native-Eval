@@ -18,11 +18,14 @@ python -m pip install transformers==4.57.1
 We can run one-liner evaluation:
 
 ```bash
-salloc --nodes=1 --ntasks-per-node=1 --gpus-per-node=1 -A PAS2836 --partition debug-nextgen --time 00:10:00
+salloc --nodes=1 --ntasks-per-node=1 --gpus-per-node=1 -A PAS2836 --partition debug-nextgen --time 00:40:00
 module load miniconda3/24.1.2-py310
 conda activate neo
 cd VLMEvalKit
 export LMUData=/fs/scratch/PAS2836/yusenpeng_dataset/VLMEvalKit_data
+
+
+# =================== General VQA ===================
 # MMBench
 python run.py --data MMBench_DEV_EN --model NEO-2B-SFT --verbose
 # MME
@@ -31,6 +34,8 @@ python run.py --data MME --model NEO-2B-SFT --verbose
 python run.py --data MMMU_DEV_VAL --model NEO-2B-SFT --verbose
 # RealWorldQA
 python run.py --data RealWorldQA --model NEO-2B-SFT --verbose
+
+# =================== OCR VQA ===================
 # TextVQA
 python run.py --data TextVQA_VAL --model NEO-2B-SFT --verbose
 # DocVQA
@@ -39,6 +44,9 @@ python run.py --data DocVQA_VAL --model NEO-2B-SFT --verbose
 python run.py --data OCRBench --model NEO-2B-SFT --verbose
 # ChartQA
 python run.py --data ChartQA_TEST --model NEO-2B-SFT --verbose
+
+# =================== safety VQA ===================
+
 ```
 
 Or run all jobs concurrently with SLURM:

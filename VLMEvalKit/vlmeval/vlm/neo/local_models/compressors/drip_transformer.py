@@ -109,13 +109,10 @@ class TransformerBoundaryPredictor(nn.Module):
         temp: float = 0.1,
         prior: float = 0.25,
         threshold: float = 0.5,
-        inference_mode: str = "topk",
         use_sdpa: bool = True,
         rope_theta: float = 10000.0,
     ):
         super().__init__()
-        if inference_mode not in ("topk", "two_tailed"):
-            raise ValueError(f"inference_mode must be 'topk' or 'two_tailed', got {inference_mode!r}")
 
         self.d_model = d_model
         self.d_bp = d_bp
@@ -126,7 +123,6 @@ class TransformerBoundaryPredictor(nn.Module):
         self.prior = prior
         self.compression_rate = prior
         self.threshold = threshold
-        self.inference_mode = inference_mode
         self.use_sdpa = use_sdpa
 
         self.in_norm = nn.LayerNorm(d_model)
@@ -137,17 +133,6 @@ class TransformerBoundaryPredictor(nn.Module):
         self.out_norm = nn.LayerNorm(d_bp)
         self.head = nn.Linear(d_bp, 1)
 
-        self.reset_parameters()
-
-    def reset_parameters(self):
-        for m in self.modules():
-            if isinstance(m, (nn.Linear, nn.LayerNorm)):
-                m.reset_parameters()
-        # Small non-zero head weight so step-0 logits stay near logit(prior) while still
-        # delivering strictly non-zero gradients to all Transformer layers on step 0.
-        nn.init.normal_(self.head.weight, mean=0.0, std=0.05 / math.sqrt(self.d_bp))
-        p = min(max(float(self.prior), 1e-4), 1.0 - 1e-4)
-        nn.init.constant_(self.head.bias, math.log(p / (1.0 - p)))
 
     def predict_logits(
         self,
@@ -196,6 +181,7 @@ class TransformerBoundaryPredictor(nn.Module):
         attn_dtype: Optional[torch.dtype] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         boundary_logits = self.predict_logits(x_flat, h, w, attn_dtype=attn_dtype)
+        self.last_logits = boundary_logits  # NEW
         boundary_probs = torch.sigmoid(boundary_logits)
         
         B, T = boundary_probs.shape
@@ -243,7 +229,6 @@ class DRIPTransformerCompressor(DRIPCompressor):
         n_heads: int = 8,
         temperature: float = 0.1,
         threshold: float = 0.5,
-        inference_mode: str = "topk",
         use_sdpa: bool = True,
         drip_transformer_path: Optional[str] = None,
         intermediate_size: int = 4096,
@@ -263,7 +248,6 @@ class DRIPTransformerCompressor(DRIPCompressor):
         self.d_bp = d_bp
         self.n_layers = n_layers
         self.n_heads = n_heads
-        self.inference_mode = inference_mode
 
         # Replace the original MLP boundary predictor.
         self.boundary_predictor = TransformerBoundaryPredictor(
@@ -275,7 +259,6 @@ class DRIPTransformerCompressor(DRIPCompressor):
             temp=temperature,
             prior=compression_ratio,
             threshold=threshold,
-            inference_mode=inference_mode,
             use_sdpa=use_sdpa,
         )
 
@@ -283,9 +266,6 @@ class DRIPTransformerCompressor(DRIPCompressor):
         # non-trainable null token.
         del self.null_token
         self.register_buffer("null_token", torch.zeros(1, 1, hidden_size), persistent=False)
-
-    def reset_parameters(self):
-        self.boundary_predictor.reset_parameters()
 
     def load_drip_transformer_weights(self, weights_path):
         self.load_drip_weights(weights_path)

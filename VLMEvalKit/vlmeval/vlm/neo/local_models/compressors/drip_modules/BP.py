@@ -94,6 +94,7 @@ class BoundaryPredictor(nn.Module):
         # Boundaries we return are [bs x seq_len]
 
         boundary_logits = self.boundary_predictor(hidden).squeeze(-1).transpose(0, 1)
+        self.last_logits = boundary_logits  # NEW
         boundary_probs = torch.sigmoid(boundary_logits)
 
         bernoulli = torch.distributions.relaxed_bernoulli.RelaxedBernoulli(
@@ -124,6 +125,7 @@ class BoundaryPredictor(nn.Module):
 
     def inference(self, hidden, verbose=False):
         boundary_logits = self.boundary_predictor(hidden).squeeze(-1).transpose(0, 1)
+        self.last_logits = boundary_logits  # NEW
 
         boundary_probs = torch.sigmoid(boundary_logits)
         

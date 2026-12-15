@@ -4,7 +4,7 @@ from .base import BaseVTCCompressor
 from .registry import register_compressor
 from .drip_modules.BP import BoundaryPredictor, downsample
 from .drip_modules.BP_alternative import diff_downsample
-from .drip_modules.BP_jack_stuff import sym_merge_downsample
+from .drip_modules.BP_jack_stuff import sym_merge_downsample, weighted_segment_pool
 
 @register_compressor("drip")
 class DRIPCompressor(BaseVTCCompressor):
@@ -129,11 +129,21 @@ class DRIPCompressor(BaseVTCCompressor):
         # Cache selected indices for training sequence compression
         self.last_kept_indices = indices.detach()
         if self.training:
-            # compressed = downsample(boundaries=hard_boundaries, hidden=x.transpose(0, 1), null_group=self.null_token) # [S, B, D]
-            # compressed = diff_downsample(boundaries=hard_boundaries, hidden=x.transpose(0, 1), null_group=self.null_token) # [S, B, D]
-            compressed = sym_merge_downsample(boundaries=hard_boundaries, hidden=x.transpose(0, 1), null_group=self.null_token) # [S, B, D]
+            compressed = downsample(boundaries=hard_boundaries, hidden=x.transpose(0, 1), null_group=self.null_token) # [S, B, D]
+            # compressed = weighted_segment_pool(
+            #     hard_boundaries=hard_boundaries,
+            #     scores=self.boundary_predictor.last_logits,
+            #     hidden=x.transpose(0, 1),
+            #     null_group=self.null_token,
+            # )  # [S, B, D]
         else:
             compressed = downsample(boundaries=hard_boundaries, hidden=x.transpose(0, 1), null_group=self.null_token) # [S, B, D]
+            # compressed = weighted_segment_pool(
+            #     hard_boundaries=hard_boundaries,
+            #     scores=self.boundary_predictor.last_logits,
+            #     hidden=x.transpose(0, 1),
+            #     null_group=self.null_token,
+            # )  # [S, B, D]
         compressed = compressed.transpose(0, 1)
 
         # Original DRIP boundary regularization.

@@ -29,8 +29,7 @@ VARIANTS=("" -Fixed-2x -Fixed-4x -Fixed-8x -Random-2x -Random-4x -Random-8x -ToM
           -PruneSID-2x -PruneSID-4x -PruneSID-8x -Spatial-4x -Spatial-8x)
 SUITE=${SUITE:-general}
 if [ -n "${DATASETS:-}" ]; then
-    # DATASETS="d1 d2 ..." (space-separated, exported in the submitting shell with --export=ALL) replaces the suite,
-    # e.g. both suites in one array: DATASETS="MMBench_DEV_EN MME MMMU_DEV_VAL RealWorldQA TextVQA_VAL DocVQA_VAL OCRBench ChartQA_TEST"
+    # DATASETS="d1 d2 ..." (space-separated, exported in the submitting shell with --export=ALL) replaces the suite.
     read -ra DATASETS <<< "$DATASETS"
 else
     case "$SUITE" in

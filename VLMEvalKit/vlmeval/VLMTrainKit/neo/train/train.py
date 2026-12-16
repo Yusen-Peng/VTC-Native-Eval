@@ -135,7 +135,6 @@ def train():
         print("============================================\n", flush=True)
 
     if list(pathlib.Path(training_args.output_dir).glob("checkpoint-*")):
-        # `transformers.utils.logging` is a module without `.info`; print so the resume shows up in the job log
         print("checkpoint found, resume training", flush=True)
         trainer.train(resume_from_checkpoint=True)
     else:

@@ -248,7 +248,15 @@ class NEOChatModel(PreTrainedModel):
             # we can start by dropping all image-token positions 
             keep_mask[start:end] = False
             # NOTE: Keep the exact representatives chosen by the compressor.
-            keep_mask[start + self.compressor.kept_indices(h, w, device=ids.device)] = True
+            if (
+                self.vtc_method == "drip_transformer"
+                and self.vision_model.embeddings.last_kept_indices_list is not None
+                and i < len(self.vision_model.embeddings.last_kept_indices_list)
+            ):
+                kept = self.vision_model.embeddings.last_kept_indices_list[i].to(device=ids.device)
+            else:
+                kept = self.compressor.kept_indices(h, w, device=ids.device)
+            keep_mask[start + kept] = True
 
         if bool(keep_mask.all()):
             return input_ids, labels, indexes, loss_weight, seq_boundaries
@@ -363,9 +371,11 @@ class NEOChatModel(PreTrainedModel):
             visual_mask=visual_mask,
         )
 
-        if self.training and self.vtc_method in ["drip", "drip_prune", "drip_transformer"] and labels is not None:
+        if self.training and self.vtc_method in ("drip", "drip_transformer") and labels is not None:
+            if self.vtc_method == "drip_transformer" and llm_outputs.loss is not None:
+                self.last_lm_loss = llm_outputs.loss.detach()
             boundary_loss = self.vision_model.embeddings.last_boundary_loss
-            if boundary_loss is not None:
+            if boundary_loss is not None and self.boundary_loss_weight != 0.0:
                 llm_outputs.loss = llm_outputs.loss + self.boundary_loss_weight * boundary_loss
 
         if self.training and labels is not None and getattr(self.config.llm_config, "llm_vtc_method", "none") == "llm_drip":

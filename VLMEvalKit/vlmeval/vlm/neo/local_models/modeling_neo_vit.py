@@ -173,12 +173,28 @@ class NEOVisionEmbeddings(nn.Module):
                 "hidden_size": self.llm_embed_dim,
                 "queries": getattr(config, "perceiver_queries", "pooled"),
             }
+        elif self.vtc_method == "drip_transformer":
+            compressor_kwargs = {
+                "hidden_size": self.llm_embed_dim,
+                "d_bp": getattr(config, "drip_tf_dim", 512),
+                "n_layers": getattr(config, "drip_tf_layers", 1),
+                "n_heads": getattr(config, "drip_tf_heads", 8),
+                "mlp_ratio": getattr(config, "drip_tf_mlp_ratio", 4),
+                "temperature": getattr(config, "drip_temperature", 0.1),
+                "inference_mode": getattr(config, "drip_tf_inference_mode", "topk"),
+                "struct_prior": getattr(config, "drip_tf_struct_prior", "none"),
+                "pool_mode": getattr(config, "drip_tf_pool_mode", "mean"),
+                "train_selection": getattr(config, "drip_tf_train_selection", "bernoulli"),
+                "struct_scale_init": getattr(config, "drip_tf_struct_scale_init", 1.5),
+                "drip_transformer_path": getattr(config, "drip_transformer_path", None),
+            }
 
 
         self.compressor = build_compressor(self.vtc_method, compression_ratio=self.compression_ratio, **compressor_kwargs)
 
         self.last_output_lengths = None
         self.last_boundary_loss = None
+        self.last_kept_indices_list = None
 
     def _apply_2d_rotary_pos_emb(self, patch_embeds, grid_hw):
         """
@@ -215,6 +231,7 @@ class NEOVisionEmbeddings(nn.Module):
         pos_w_list = []
         boundary_losses = []
         output_lengths = []
+        kept_indices_list = []
         cur_position = 0
         # NEO model packs all image patches within a batch together;
         # we need a for loop to iterate over individual images
@@ -232,7 +249,7 @@ class NEOVisionEmbeddings(nn.Module):
             else:
                 patches_per_img, kept_idx = self.compressor.forward_with_indices(patches_per_img)
 
-            if self.training and self.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
+            if self.training and self.vtc_method in ("drip", "drip_transformer"):
                 boundary_losses.append(self.compressor.last_boundary_loss)
 
             patches_per_img = patches_per_img.reshape(-1, patches_per_img.shape[-1])
@@ -245,6 +262,8 @@ class NEOVisionEmbeddings(nn.Module):
             pos_h_list.append(kept_idx // w_native)
             pos_w_list.append(kept_idx % w_native)
             output_lengths.append(patches_per_img.shape[0])
+            if self.vtc_method == "drip_transformer":
+                kept_indices_list.append(kept_idx.detach())
             cur_position += h * w
 
         embeddings = torch.cat(patches_list, dim=0)  # (N_total // downsample_factor**2, C)
@@ -253,6 +272,7 @@ class NEOVisionEmbeddings(nn.Module):
 
         self.last_boundary_loss = torch.stack(boundary_losses).mean() if boundary_losses else None
         self.last_output_lengths = output_lengths if output_lengths else None
+        self.last_kept_indices_list = kept_indices_list if kept_indices_list else None
 
         assert cur_position == patch_embeds.shape[0]
 

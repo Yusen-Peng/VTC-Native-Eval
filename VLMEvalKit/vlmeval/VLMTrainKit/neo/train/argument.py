@@ -28,6 +28,16 @@ class ModelArguments:
     vtc_method: str = field(default="none")
     compression_ratio: float = field(default=1.0)
     drip_temperature: float = field(default=0.1)
+    drip_tf_dim: int = field(default=512)
+    drip_tf_layers: int = field(default=1)
+    drip_tf_heads: int = field(default=8)
+    drip_tf_mlp_ratio: int = field(default=4)
+    drip_tf_inference_mode: str = field(default="topk")
+    drip_tf_struct_prior: str = field(default="none")
+    drip_tf_pool_mode: str = field(default="mean")
+    drip_tf_train_selection: str = field(default="bernoulli")
+    drip_tf_struct_scale_init: float = field(default=1.5)
+    boundary_loss_weight: float = field(default=1.0)
     perceiver_queries: str = field(default="pooled", metadata={"help": "Perceiver queries: pooled | learned"})
     perceiver_init_from: Optional[str] = field(
         default=None,

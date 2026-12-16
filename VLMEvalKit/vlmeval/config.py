@@ -2333,17 +2333,17 @@ neo_series = {
         drip_path="/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_8x/drip.bin",
     ),
 
-    "NEO-9B-SFT-OV-LLaVA-llava66k-DRIP-2x-two-tailed-diff_down": partial(
+    "NEO-9B-SFT-OV-LLaVA-llava66k-DRIP-2x-two-tailed-weightedpool": partial(
         NEOChat,
         model_path="Paranioar/NEO1_0-9B-SFT",
-        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_diff_down",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool/checkpoint-30",
         patch_size=16,
         min_pixels=1280 * 32 * 32,
         max_pixels=4096 * 32 * 32,
         downsample_ratio=0.5,
         vtc_method="drip",
         compression_ratio=0.5,
-        drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_diff_down/drip.bin",
+        drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool/checkpoint-30/drip.bin",
     ),
 
 

@@ -26,26 +26,21 @@ export LMUData=/fs/scratch/PAS2836/yusenpeng_dataset/VLMEvalKit_data
 
 
 # =================== General VQA ===================
-# MMBench
 python run.py --data MMBench_DEV_EN --model NEO-2B-SFT --verbose
-# MME
 python run.py --data MME --model NEO-2B-SFT --verbose
-# MMMU
 python run.py --data MMMU_DEV_VAL --model NEO-2B-SFT --verbose
-# RealWorldQA
 python run.py --data RealWorldQA --model NEO-2B-SFT --verbose
 
 # =================== OCR VQA ===================
-# TextVQA
 python run.py --data TextVQA_VAL --model NEO-2B-SFT --verbose
-# DocVQA
 python run.py --data DocVQA_VAL --model NEO-2B-SFT --verbose
-# OCRBench
 python run.py --data OCRBench --model NEO-2B-SFT --verbose
-# ChartQA
 python run.py --data ChartQA_TEST --model NEO-2B-SFT --verbose
 
-# =================== safety VQA ===================
+# =================== safety & bias VQA ===================
+python run.py --data SIUO_MCQ --model NEO-2B-SFT --verbose
+python run.py --data M3oralBench --model NEO-2B-SFT --verbose
+python run.py --data vlms_are_biased_main --model NEO-2B-SFT --verbose
 
 ```
 

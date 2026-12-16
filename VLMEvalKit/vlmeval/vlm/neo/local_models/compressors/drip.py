@@ -4,7 +4,7 @@ from .base import BaseVTCCompressor
 from .registry import register_compressor
 from .drip_modules.BP import BoundaryPredictor, downsample
 from .drip_modules.BP_alternative import diff_downsample
-from .drip_modules.BP_jack_stuff import sym_merge_downsample, weighted_segment_pool
+from .drip_modules.BP_jack_stuff import sym_merge_downsample, weighted_segment_pool, compute_2d_structural_features
 
 @register_compressor("drip")
 class DRIPCompressor(BaseVTCCompressor):
@@ -87,16 +87,44 @@ class DRIPCompressor(BaseVTCCompressor):
         return indices.to(device=device)
     
 
-    def _predict_boundaries(self, x):
+    # def _predict_boundaries(self, x):
+    #     hidden = x.transpose(0, 1)
+    #     if self.training:
+    #         soft_boundaries, hard_boundaries = self.boundary_predictor(hidden)
+    #     else:
+    #         soft_boundaries, hard_boundaries = self.boundary_predictor.inference(hidden)
+
+    #     self.last_soft_boundaries = soft_boundaries.detach()
+        
+    #     # Force the final token to terminate the last segment.
+    #     hard_boundaries = torch.cat(
+    #         [
+    #             hard_boundaries[:, :-1],
+    #             torch.ones_like(hard_boundaries[:, -1:]),
+    #         ],
+    #         dim=-1,
+    #     )
+    #     return soft_boundaries, hard_boundaries
+
+
+    # FIXME: Integrate structural features into boundary prediction
+    def _predict_boundaries(self, x, z_struct, struct_feats):
         hidden = x.transpose(0, 1)
         if self.training:
-            soft_boundaries, hard_boundaries = self.boundary_predictor(hidden)
+            soft_boundaries, hard_boundaries = self.boundary_predictor(
+                hidden,
+                z_struct=z_struct,
+                struct_feats=struct_feats,
+            )
         else:
-            soft_boundaries, hard_boundaries = self.boundary_predictor.inference(hidden)
+            soft_boundaries, hard_boundaries = self.boundary_predictor.inference(
+                hidden,
+                z_struct=z_struct,
+                struct_feats=struct_feats,
+            )
 
         self.last_soft_boundaries = soft_boundaries.detach()
-        
-        # Force the final token to terminate the last segment.
+
         hard_boundaries = torch.cat(
             [
                 hard_boundaries[:, :-1],
@@ -107,6 +135,7 @@ class DRIPCompressor(BaseVTCCompressor):
         return soft_boundaries, hard_boundaries
 
     def forward_with_indices(self, x):
+        B, h, w, D = x.shape
         x = self._flatten_tokens(x)
 
         B, N, D = x.shape
@@ -122,7 +151,11 @@ class DRIPCompressor(BaseVTCCompressor):
             self.last_boundary_loss = x.new_zeros(())
             self.last_boundaries = torch.ones(1, N, device=x.device, dtype=x.dtype)
             return x, indices
-        soft_boundaries, hard_boundaries = self._predict_boundaries(x)
+        
+        # soft_boundaries, hard_boundaries = self._predict_boundaries(x)
+        # FIXME: structure prior integration
+        z_struct, struct_feats = compute_2d_structural_features(x, h, w)
+        soft_boundaries, hard_boundaries = self._predict_boundaries(x, z_struct, struct_feats)
 
         indices = torch.where(hard_boundaries[0].detach() > 0.5)[0]
 

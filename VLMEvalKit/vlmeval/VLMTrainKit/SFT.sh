@@ -1,14 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool
-#SBATCH --output=NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool.log
+#SBATCH --job-name=NEO_continue_SFT_9B_DRIP_2x_prior
+#SBATCH --output=NEO_continue_SFT_9B_DRIP_2x_prior.log
 #SBATCH --account=PAS2836
-#SBATCH --partition=debug-nextgen
+#SBATCH --partition=nextgen
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=128G
-#SBATCH --time=01:00:00
+#SBATCH --time=16:00:00
 
 module load miniconda3/24.1.2-py310
 conda deactivate
@@ -37,7 +37,7 @@ entry_file="./neo/train/train.py"
 
 datasets="llava_665k%10"
 
-run_name="NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool"
+run_name="NEO_continue_SFT_9B_DRIP_2x_prior"
 output_dir="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/${run_name}"
 
 args=(

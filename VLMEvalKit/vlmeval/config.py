@@ -2525,12 +2525,6 @@ neo_series.update({
     for mode_tag, mode in (("topk", "topk"), ("twotailed", "two_tailed"))
 })
 
-# DRIP-Transformer v2 + LoRA (nbr_l2_2d structural residual prior + weighted segment pooling + topk training)
-neo_series.update({
-    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-v2-{r}x-{mode_tag}": partial(
-        NEOChat,
-        model_path="Paranioar/NEO1_0-2B-SFT",
-        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x_v2",
 # FastV pruning once after decoder layer K (16 = PyramidDrop-16's first layer; 24 = 2B 2x only, saturation check);
 # otherwise identical to the -layer2- keys
 neo_series.update({
@@ -2569,12 +2563,13 @@ neo_series.update({
     for scale, k, r in [(s, 2, r) for s in ("2B", "9B") for r in (2, 4, 8)]
 }) # example: NEO-2B-SFT-OV-LLaVA-llava66k-LLM_Fixed-layer2-2x
 
-# direction perceiver-learned: new Perceiver query modes (same recipe, QUERIES=learned_residual, COMP_LR 1e-3)
+
+# DRIP-Transformer v2 + LoRA (nbr_l2_2d structural residual prior + weighted segment pooling + topk training)
 neo_series.update({
-    f"NEO-2B-SFT-OV-LLaVA-llava66k-{name}-{r}x": partial(
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-v2-{r}x-{mode_tag}": partial(
         NEOChat,
         model_path="Paranioar/NEO1_0-2B-SFT",
-        lora_path=f"{PERCEIVER_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_{name}_{r}x",
+        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x_v2",
         patch_size=16,
         min_pixels=1280 * 32 * 32,
         max_pixels=4096 * 32 * 32,
@@ -2594,6 +2589,15 @@ neo_series.update({
     )
     for r in (2, 4, 8)
     for mode_tag, mode in (("topk", "topk"), ("twotailed", "two_tailed"))
+})
+
+
+# direction perceiver-learned: new Perceiver query modes (same recipe, QUERIES=learned_residual, COMP_LR 1e-3)
+neo_series.update({
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-{name}-{r}x": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path=f"{PERCEIVER_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_{name}_{r}x",
         vtc_method="perceiver",
         compression_ratio=1 / r,
         perceiver_path=f"{PERCEIVER_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_{name}_{r}x/perceiver.bin",

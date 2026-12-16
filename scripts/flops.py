@@ -36,7 +36,7 @@ from torch.utils.flop_counter import FlopCounterMode
 
 from vlmeval.config import supported_VLM
 from vlmeval.vlm.neo.local_models.compressors import build_compressor
-from vlmeval.vlm.neo.local_models.compressors import FastV, PyramidDrop
+from vlmeval.vlm.neo.local_models.compressors import FastV, PyramidDrop, FixedPooling, LLMDRIP
 from vlmeval.vlm.neo.local_models.conversation import get_conv_template
 from vlmeval.vlm.neo.utils import load_image_native, preprocess_pixel_values, smart_resize
 
@@ -60,8 +60,19 @@ METHODS = {
 
 # LLM-stage compression methods
 LLM_METHODS = {
-    "pdrop-16": ("PyramidDrop-16", [2, 4, 8]),
-    "fastv-2": ("FastV-2", [2, 4, 8]),
+    # "pdrop-16": ("PyramidDrop-16", [2, 4, 8]),
+    # "fastv-2": ("FastV-2", [2, 4, 8]),
+    # "fastv-16": ("FastV-16", [2, 4, 8]),
+    # "fastv-24": ("FastV-24", [2]),
+    # "llm_fixed-2": ("LLM Fixed-2", [2, 4, 8]),
+    # "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
+    # "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
+    # "llm_drip-13": ("LLM DRIP-13", [2, 4, 8]),
+
+    "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
+    # "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
+    "llm_drip-7": ("LLM DRIP-7", [2, 4, 8]),
+
 }
 
 IMG_START_TOKEN, IMG_END_TOKEN, IMG_CONTEXT_TOKEN = "<img>", "</img>", "<IMG_CONTEXT>"
@@ -202,7 +213,7 @@ def main():
             measure_use_sdpa = None
             if vtc_method.startswith("perceiver"):
                 kwargs = {"hidden_size": embeddings.llm_embed_dim,
-                          "queries": "learned" if vtc_method == "perceiver_learned" else "pooled"}
+                          "queries": vtc_method[len("perceiver_"):] or "pooled"}
                 vtc_method = "perceiver"
 
             if vtc_method == "drip":

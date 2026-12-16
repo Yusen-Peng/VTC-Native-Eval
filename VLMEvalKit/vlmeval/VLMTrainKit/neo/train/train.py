@@ -84,11 +84,22 @@ def train():
         task_type=TaskType.CAUSAL_LM,
     )
 
+    print(f"[DEBUG] model_args.llm_vtc_method = {model_args.llm_vtc_method}", flush=True)
+    print(f"[DEBUG] model.config.llm_config.llm_vtc_method = {getattr(model.config.llm_config, 'llm_vtc_method', None)}", flush=True)
+    print(f"[DEBUG] language_model.config.llm_vtc_method = {getattr(model.language_model.config, 'llm_vtc_method', None)}", flush=True)
+    print(f"[DEBUG] llm_compressor = {type(model.language_model.model.llm_compressor).__name__ if model.language_model.model.llm_compressor is not None else None}", flush=True)
     model.language_model = get_peft_model(model.language_model, lora_config)
     
     if model_args.vtc_method in TRAINABLE_VTC_METHODS:
         model.compressor.requires_grad_(True)
 
+    # Trainable LLM-stage DRIP/VLVLM (NEW)
+    if model_args.llm_vtc_method == "llm_drip":
+        llm_compressor = model.language_model.get_base_model().model.llm_compressor
+        if llm_compressor is None:
+            raise RuntimeError("LLM-stage DRIP compressor was not initialized.")
+        # llm_compressor.float()
+        llm_compressor.requires_grad_(True)
     model.language_model.print_trainable_parameters()
 
     if training_args.gradient_checkpointing:
@@ -112,6 +123,16 @@ def train():
     # train the model
     model.train()
     torch.set_grad_enabled(True)
+
+    # Final LLMDRIP trainability check before training.
+    if model_args.llm_vtc_method == "llm_drip":
+        llm_compressor = trainer.model.language_model.get_base_model().model.llm_compressor
+        print("\n========== PRE-TRAIN LLMDRIP CHECK ==========", flush=True)
+        for name, p in llm_compressor.named_parameters():
+            print(f"{name}: requires_grad={p.requires_grad}, dtype={p.dtype}", flush=True)
+        assert all(p.requires_grad for p in llm_compressor.parameters()), "LLMDRIP parameters unexpectedly frozen before training!"
+        print("✅ All LLMDRIP parameters remain trainable.", flush=True)
+        print("============================================\n", flush=True)
 
     if list(pathlib.Path(training_args.output_dir).glob("checkpoint-*")):
         print("checkpoint found, resume training", flush=True)

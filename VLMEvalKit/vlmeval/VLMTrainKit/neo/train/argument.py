@@ -39,7 +39,17 @@ class ModelArguments:
     drip_tf_struct_scale_init: float = field(default=1.5)
     boundary_loss_weight: float = field(default=1.0)
     perceiver_queries: str = field(default="pooled", metadata={"help": "Perceiver queries: pooled | learned"})
+    perceiver_init_from: Optional[str] = field(
+        default=None,
+        metadata={"help": "perceiver.bin to warm-start a fresh Perceiver from (strict; e.g. scripts/perceiver_warmstart.py)."},
+    )
 
+    # LLM-stage token compression
+    llm_vtc_method: str = field(default="none")
+    llm_compression_ratio: float = field(default=1.0)
+    compression_layer: int = field(default=2)
+    llm_drip_temperature: float = field(default=0.1)
+    llm_boundary_loss_weight: float = field(default=1.0)
 
 @dataclass
 class DataArguments:
@@ -83,6 +93,12 @@ class TrainingArguments(HfTrainingArguments):
         default=None,
         metadata={"help": "Separate learning rate for a trainable VTC compressor (default: learning_rate)."},
     )
+    llm_compressor_learning_rate: Optional[float] = field(
+        default=None,
+        metadata={
+            "help": "Separate learning rate for the trainable LLM-stage DRIP compressor."
+        },
+    )
 
     kd_lambda: float = field(
         default=0.5,
@@ -95,6 +111,14 @@ class TrainingArguments(HfTrainingArguments):
         default=1.0,
         metadata={
             "help": "Temperature used for logit distillation."
+        },
+    )
+
+    freeze_bp_after_steps: int = field(
+        default=-1,
+        metadata={
+            "help": "Freeze boundary predictor after N optimizer steps. "
+                    "-1 disables freezing."
         },
     )
 

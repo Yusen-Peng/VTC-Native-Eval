@@ -435,3 +435,12 @@ def prepare_reuse_files(pred_root_meta, eval_id, model_name, dataset_name, reuse
             os.system(f'cp {f} {work_dir}')
             warnings.warn(f'--reuse-aux is set, will reuse auxiliary file {f}')
     return
+
+
+def get_intermediate_file_path(eval_file, suffix, target_format=None):
+    stem, ext = os.path.splitext(eval_file)
+
+    if target_format is None:
+        target_format = ext.lstrip('.')
+
+    return f'{stem}{suffix}.{target_format}'

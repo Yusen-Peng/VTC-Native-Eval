@@ -2,3 +2,5 @@
 *.log
 outputs/
 output/
+__pycache__/
+yusen.md

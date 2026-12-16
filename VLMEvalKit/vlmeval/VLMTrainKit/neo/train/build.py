@@ -40,8 +40,21 @@ def build_model(model_args, data_args, tokenizer):
         config.vision_config.drip_tf_struct_scale_init = model_args.drip_tf_struct_scale_init
         config.vision_config.boundary_loss_weight = model_args.boundary_loss_weight
     print(f"🤟🏻🤟🏻🤟🏻 [NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)
-    if config.vision_config.vtc_method == "drip":
+    if config.vision_config.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
         print(f"🐥🐥🐥 [NEO VTC] drip_temperature={config.vision_config.drip_temperature}", flush=True)
+    
+    # LLM-stage token compression
+    config.llm_vtc_method = model_args.llm_vtc_method
+    config.llm_compression_ratio = model_args.llm_compression_ratio
+    config.compression_layer = model_args.compression_layer
+    # LLM-stage token compression for training methods
+    config.llm_config.llm_vtc_method = model_args.llm_vtc_method
+    config.llm_config.compression_ratio = model_args.llm_compression_ratio
+    config.llm_config.compression_layer = model_args.compression_layer
+    config.llm_config.llm_drip_temperature = model_args.llm_drip_temperature
+    config.llm_config.llm_boundary_loss_weight = model_args.llm_boundary_loss_weight
+    print(f"🤟🏻🤟🏻🤟🏻 [NEO LLM VTC] method={config.llm_vtc_method}, compression_ratio={config.llm_compression_ratio}, compression_layer={config.compression_layer}", flush=True)
+    
     model = NEOChatModel.from_pretrained(
         model_args.model_name_or_path,
         config=config,
@@ -53,6 +66,10 @@ def build_model(model_args, data_args, tokenizer):
         # keep fp32 master weights: lr-sized updates vanish when rounded to bf16
         model.compressor.float()
         model.compressor.reset_parameters()
+        init_from = getattr(model_args, "perceiver_init_from", None)
+        if init_from:
+            # warm start (a resumed run re-loads its checkpoint's perceiver.bin on top of this)
+            model.compressor.load_perceiver_weights(init_from)
 
     if config.vision_config.vtc_method == "drip_transformer":
         # Keep fp32 master weights and re-apply controlled init after from_pretrained.
@@ -74,6 +91,10 @@ def build_model(model_args, data_args, tokenizer):
         # verify actual DRIP temperature
         print("🔥🔥🔥 [NEO VTC] Actual DRIP temperature:", model.vision_model.embeddings.compressor.temperature, flush=True)
 
+    # if model_args.llm_vtc_method == "llm_drip":
+    #     llm_compressor = model.language_model.model.llm_compressor
+    #     llm_compressor.float()
+    #     print(f"🌊 [LLM DRIP] Compressor initialized in {next(llm_compressor.parameters()).dtype}", flush=True)
     logger.info("Loaded model from pretrained path.")
     return model
 

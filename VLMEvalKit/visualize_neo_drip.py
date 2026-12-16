@@ -15,14 +15,34 @@ python visualize_neo_drip.py --dataset docvqa
 """
 
 
-MODEL_BASE = "Paranioar/NEO1_0-2B-SFT"
-DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x_temp001/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x_temp05/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x_temp10/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x_1e4/drip.bin"
-# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x_1e3/drip.bin"
+# MODEL_BASE = "Paranioar/NEO1_0-2B-SFT"
+MODEL_BASE = "Paranioar/NEO1_0-9B-SFT"
+
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_2x/drip.bin"
+
+
+
+# Encoder-stage VLVLM (baseline)
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x/drip.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_4x/drip.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_8x/drip.bin"
+
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_transformer/checkpoint-160/drip_transformer.bin"
+
+
+DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_prior/checkpoint-20/drip.bin"
+
+
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_ratio4_earlystop/checkpoint-20/drip.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_4x_ratio4_earlystop/checkpoint-10/drip.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_8x_ratio4_earlystop/checkpoint-10/drip.bin"
+
 COMPRESSION_RATIO = 0.5
+
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_4x/drip.bin"
+# COMPRESSION_RATIO = 0.25
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_8x/drip.bin"
+# COMPRESSION_RATIO = 0.125
 
 
 GENERAL_IMAGE_DIR = "/users/PAS2912/yusenpeng/DRIP/QwenVL/qwen-vl-finetune/qwenvl/boundaries/image_examples"
@@ -44,7 +64,14 @@ IMAGE_EXTENSIONS = (
 def build_neo_drip(model_base=MODEL_BASE, drip_weight_path=DRIP_WEIGHT_PATH, compression_ratio=COMPRESSION_RATIO):
     print(f"Loading NEO model: {model_base}")
     config = NEOChatConfig.from_pretrained(model_base)
-    config.vision_config.vtc_method = "drip"
+
+    if "drip_prune" in drip_weight_path:
+        config.vision_config.vtc_method = "drip_prune"
+    elif "drip_transformer" in drip_weight_path:
+        config.vision_config.vtc_method = "drip_transformer"
+    else:
+        config.vision_config.vtc_method = "drip"
+
     config.vision_config.compression_ratio = compression_ratio
     config.vision_config.drip_path = None
 
@@ -58,7 +85,11 @@ def build_neo_drip(model_base=MODEL_BASE, drip_weight_path=DRIP_WEIGHT_PATH, com
 
     # Load DRIP after Hugging Face finishes model initialization.
     print(f"Loading DRIP checkpoint: {drip_weight_path}")
-    model.compressor.load_drip_weights(drip_weight_path)
+    if "drip_transformer" in drip_weight_path:
+        model.compressor.load_drip_transformer_weights(drip_weight_path)
+    else:   
+        model.compressor.load_drip_weights(drip_weight_path)
+    
     model.eval()
     print("NEO + DRIP ready!")
     return model

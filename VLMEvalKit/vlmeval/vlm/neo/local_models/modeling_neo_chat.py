@@ -352,6 +352,14 @@ class NEOChatModel(PreTrainedModel):
             document_ids, modality_indicators=modality_indicators, div_num=128
         )
 
+        
+        # Identify visual tokens for LLM-stage compression
+        visual_mask = (
+            selected[0]
+            if getattr(self.config.llm_config, "llm_vtc_method", "none") != "none"
+            else None
+        )
+
         llm_outputs = self.language_model(
             inputs_embeds=hidden_states,
             labels=labels,
@@ -360,6 +368,7 @@ class NEOChatModel(PreTrainedModel):
             attention_mask=attention_mask,
             inference_params=None,
             loss_weight=loss_weight,
+            visual_mask=visual_mask,
         )
 
         if self.training and self.vtc_method in ("drip", "drip_transformer") and labels is not None:
@@ -369,6 +378,15 @@ class NEOChatModel(PreTrainedModel):
             if boundary_loss is not None and self.boundary_loss_weight != 0.0:
                 llm_outputs.loss = llm_outputs.loss + self.boundary_loss_weight * boundary_loss
 
+        if self.training and labels is not None and getattr(self.config.llm_config, "llm_vtc_method", "none") == "llm_drip":
+            language_model = self.language_model
+            if hasattr(language_model, "get_base_model"):
+                language_model = language_model.get_base_model()
+            llm_compressor = language_model.model.llm_compressor
+            boundary_loss = llm_compressor.last_boundary_loss
+            if boundary_loss is not None:
+                weight = getattr(self.config.llm_config, "llm_boundary_loss_weight", 1.0)
+                llm_outputs.loss = llm_outputs.loss + weight * boundary_loss
         return llm_outputs
 
     def floating_point_ops(self, input_dict, exclude_embeddings=True):

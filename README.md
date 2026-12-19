@@ -50,10 +50,10 @@ Or run all jobs concurrently with SLURM:
 bash VTCeval_scripts/eval_all.sh <model_name>
 ```
 
-Measure benchmark-level latency (for example, DocVQA):
+Run one single dataset for ALL models:
 
 ```bash
-bash VTCeval_scripts/latency_docvqa.sh
+bash VTCeval_scripts/eval_single_dataset.sh
 ```
 
 Measure FLOPs:
@@ -73,9 +73,16 @@ python ../scripts/flops.py --models NEO-9B-SFT # for 9B
 We can (and we should, full-parameter is expensive) run the training experiment with LoRA:
 
 ```bash
-# basic SFT
+# SFT
 sbatch VLMEvalKit/vlmeval/VLMTrainKit/SFT.sh
-# SFT + distillation
-sbatch VLMEvalKit/vlmeval/VLMTrainKit/SFT_w_distillation.sh
+
+# prior: none or nbr_l2_2d
+# pool: mean or weighted
+# train time: bernoulli or topk
+RATIO=2 \
+DRIP_TF_STRUCT_PRIOR=none \
+DRIP_TF_POOL_MODE=mean \
+DRIP_TF_TRAIN_SELECTION=bernoulli \
+sbatch VLMEvalKit/vlmeval/VLMTrainKit/SFT_drip_tf.sh
 ```
 

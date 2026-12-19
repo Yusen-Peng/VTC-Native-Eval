@@ -44,6 +44,31 @@ COMPRESSION_RATIO = 0.5
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_8x/drip.bin"
 # COMPRESSION_RATIO = 0.125
 
+# =================================================================================
+
+MODEL_BASE = "Paranioar/NEO1_0-2B-SFT"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_baseline/drip_transformer.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_weighted/drip_transformer.bin"
+# DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk/drip_transformer.bin"
+DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk_nbr_l2_2d/drip_transformer.bin"
+
+
+COMPRESSION_RATIO = 0.5
+DRIP_TF_DIM = 512
+DRIP_TF_LAYERS = 1
+DRIP_TF_HEADS = 8
+DRIP_TF_MLP_RATIO = 4
+DRIP_TEMP = 0.5
+
+# Ablation configuration
+DRIP_TF_STRUCT_PRIOR = "nbr_l2_2d" # none or nbr_l2_2d
+DRIP_TF_POOL_MODE = "weighted" # mean or weighted
+DRIP_TF_TRAIN_SELECTION = "topk" # bernoulli or topk
+DRIP_TF_STRUCT_SCALE_INIT = 1.5
+DRIP_TF_INFERENCE_MODE = "topk" # topk or two_tailed
+
+# =================================================================================
+
 
 GENERAL_IMAGE_DIR = "/users/PAS2912/yusenpeng/DRIP/QwenVL/qwen-vl-finetune/qwenvl/boundaries/image_examples"
 DOCVQA_IMAGE_DIR = "/users/PAS2912/yusenpeng/DRIP/QwenVL/qwen-vl-finetune/qwenvl/boundaries/docvqa_examples"
@@ -60,20 +85,41 @@ IMAGE_EXTENSIONS = (
     ".webp",
 )
 
-
-def build_neo_drip(model_base=MODEL_BASE, drip_weight_path=DRIP_WEIGHT_PATH, compression_ratio=COMPRESSION_RATIO):
+def build_neo_drip(
+    model_base=MODEL_BASE,
+    drip_weight_path=DRIP_WEIGHT_PATH,
+    compression_ratio=COMPRESSION_RATIO,
+):
     print(f"Loading NEO model: {model_base}")
     config = NEOChatConfig.from_pretrained(model_base)
+    vision_config = config.vision_config
 
     if "drip_prune" in drip_weight_path:
-        config.vision_config.vtc_method = "drip_prune"
-    elif "drip_transformer" in drip_weight_path:
-        config.vision_config.vtc_method = "drip_transformer"
-    else:
-        config.vision_config.vtc_method = "drip"
+        vision_config.vtc_method = "drip_prune"
 
-    config.vision_config.compression_ratio = compression_ratio
-    config.vision_config.drip_path = None
+    elif "drip_transformer" in drip_weight_path:
+        vision_config.vtc_method = "drip_transformer"
+
+        # Transformer architecture
+        vision_config.drip_tf_dim = DRIP_TF_DIM
+        vision_config.drip_tf_layers = DRIP_TF_LAYERS
+        vision_config.drip_tf_heads = DRIP_TF_HEADS
+        vision_config.drip_tf_mlp_ratio = DRIP_TF_MLP_RATIO
+        vision_config.drip_temperature = DRIP_TEMP
+
+        # Ablation configuration
+        vision_config.drip_tf_struct_prior = DRIP_TF_STRUCT_PRIOR
+        vision_config.drip_tf_pool_mode = DRIP_TF_POOL_MODE
+        vision_config.drip_tf_train_selection = DRIP_TF_TRAIN_SELECTION
+        vision_config.drip_tf_struct_scale_init = DRIP_TF_STRUCT_SCALE_INIT
+        vision_config.drip_tf_inference_mode = DRIP_TF_INFERENCE_MODE
+
+    else:
+        vision_config.vtc_method = "drip"
+
+    vision_config.compression_ratio = compression_ratio
+    vision_config.drip_path = None
+    vision_config.drip_transformer_path = None
 
     model = NEOChatModel.from_pretrained(
         model_base,
@@ -83,13 +129,17 @@ def build_neo_drip(model_base=MODEL_BASE, drip_weight_path=DRIP_WEIGHT_PATH, com
         device_map="auto",
     )
 
-    # Load DRIP after Hugging Face finishes model initialization.
     print(f"Loading DRIP checkpoint: {drip_weight_path}")
-    if "drip_transformer" in drip_weight_path:
-        model.compressor.load_drip_transformer_weights(drip_weight_path)
-    else:   
-        model.compressor.load_drip_weights(drip_weight_path)
-    
+
+    if vision_config.vtc_method == "drip_transformer":
+        model.compressor.load_drip_transformer_weights(
+            drip_weight_path
+        )
+    else:
+        model.compressor.load_drip_weights(
+            drip_weight_path
+        )
+
     model.eval()
     print("NEO + DRIP ready!")
     return model
@@ -525,9 +575,13 @@ def main():
         compression_ratio=args.compression_ratio,
     )
 
-    checkpoint_name = os.path.basename(
-        os.path.dirname(args.drip_path)
-    )
+    checkpoint_dir = os.path.dirname(args.drip_path)
+    checkpoint_name = os.path.basename(checkpoint_dir)
+    if checkpoint_name.startswith("checkpoint-"):
+        run_name = os.path.basename(
+            os.path.dirname(checkpoint_dir)
+        )
+        checkpoint_name = f"{run_name}_{checkpoint_name}"
 
     os.makedirs(
         OUTPUT_DIR,

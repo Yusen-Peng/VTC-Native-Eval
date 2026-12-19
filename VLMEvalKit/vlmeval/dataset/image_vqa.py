@@ -3672,7 +3672,8 @@ class VLMsAreBiased(ImageBaseDataset):
 
         if not os.path.exists(detailed_results_file):
             detail_result = vlms_are_biased_process_results(eval_file)
-            dump(detail_result, detailed_results_file)
+            # dump(detail_result, detailed_results_file)
+            dump(pd.DataFrame(detail_result), detailed_results_file)
         else:
             print(f"Loading existing evaluation results from {detailed_results_file}")
             detail_result = load(detailed_results_file)

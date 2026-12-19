@@ -2333,20 +2333,6 @@ neo_series = {
         drip_path="/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_DRIP_8x/drip.bin",
     ),
 
-    "NEO-9B-SFT-OV-LLaVA-llava66k-DRIP-2x-two-tailed-weightedpool": partial(
-        NEOChat,
-        model_path="Paranioar/NEO1_0-9B-SFT",
-        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool/checkpoint-30",
-        patch_size=16,
-        min_pixels=1280 * 32 * 32,
-        max_pixels=4096 * 32 * 32,
-        downsample_ratio=0.5,
-        vtc_method="drip",
-        compression_ratio=0.5,
-        drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_DRIP_2x_weighted_segment_pool/checkpoint-30/drip.bin",
-    ),
-
-
     "NEO-9B-SFT-OV-LLaVA-llava66k-DRIP-2x-two-tailed": partial(
         NEOChat,
         model_path="Paranioar/NEO1_0-9B-SFT",
@@ -2501,30 +2487,6 @@ neo_series.update({
     for r in (2, 4, 8)
 })
 
-# DRIP-Transformer + LoRA, trained by VLMTrainKit/SFT_drip_tf.sh (RATIO=2|4|8, topk | two_tailed inference)
-DRIPTF_CKPTS = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output"
-neo_series.update({
-    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-{r}x-{mode_tag}": partial(
-        NEOChat,
-        model_path="Paranioar/NEO1_0-2B-SFT",
-        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x",
-        patch_size=16,
-        min_pixels=1280 * 32 * 32,
-        max_pixels=4096 * 32 * 32,
-        downsample_ratio=0.5,
-        vtc_method="drip_transformer",
-        compression_ratio=1 / r,
-        drip_transformer_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x/drip_transformer.bin",
-        drip_tf_dim=512,
-        drip_tf_layers=1,
-        drip_tf_heads=8,
-        drip_tf_mlp_ratio=4,
-        drip_tf_inference_mode=mode,
-    )
-    for r in (2, 4, 8)
-    for mode_tag, mode in (("topk", "topk"), ("twotailed", "two_tailed"))
-})
-
 # FastV pruning once after decoder layer K (16 = PyramidDrop-16's first layer; 24 = 2B 2x only, saturation check);
 # otherwise identical to the -layer2- keys
 neo_series.update({
@@ -2562,6 +2524,103 @@ neo_series.update({
     )
     for scale, k, r in [(s, 2, r) for s in ("2B", "9B") for r in (2, 4, 8)]
 }) # example: NEO-2B-SFT-OV-LLaVA-llava66k-LLM_Fixed-layer2-2x
+
+# DRIP-Transformer + LoRA, trained by VLMTrainKit/SFT_drip_tf.sh (RATIO=2|4|8, topk | two_tailed inference)
+# DRIPTF_CKPTS = "/fs/scratch/PAS2836/jacktaylor/VTC-Native-Eval-ckpts/output"
+DRIPTF_CKPTS = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output"
+neo_series.update({
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-{r}x-{mode_tag}": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="drip_transformer",
+        compression_ratio=1 / r,
+        drip_transformer_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_{r}x/drip_transformer.bin",
+        drip_tf_dim=512,
+        drip_tf_layers=1,
+        drip_tf_heads=8,
+        drip_tf_mlp_ratio=4,
+        drip_tf_inference_mode=mode,
+    )
+    for r in (2, 4, 8)
+    for mode_tag, mode in (("topk", "topk"), ("twotailed", "two_tailed"))
+})
+
+neo_series.update({
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-2x-baseline": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_2B_DRIPTF_2x_baseline",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="drip_transformer",
+        compression_ratio=0.5,
+        drip_transformer_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_2B_DRIPTF_2x_baseline/drip_transformer.bin",
+        drip_tf_dim=512,
+        drip_tf_layers=1,
+        drip_tf_heads=8,
+        drip_tf_mlp_ratio=4,
+        drip_tf_inference_mode="topk",
+        drip_tf_struct_prior="none",
+        drip_tf_pool_mode="mean",
+        drip_tf_train_selection="bernoulli",
+        drip_tf_struct_scale_init=1.5,
+    )
+})
+
+neo_series.update({
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-2x-weighted": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_2B_DRIPTF_2x_weighted",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="drip_transformer",
+        compression_ratio=0.5,
+        drip_transformer_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_2B_DRIPTF_2x_weighted/drip_transformer.bin",
+        drip_tf_dim=512,
+        drip_tf_layers=1,
+        drip_tf_heads=8,
+        drip_tf_mlp_ratio=4,
+        drip_tf_inference_mode="topk",
+        drip_tf_struct_prior="none",
+        drip_tf_pool_mode="weighted",
+        drip_tf_train_selection="bernoulli",
+        drip_tf_struct_scale_init=1.5,
+    )
+})
+
+neo_series.update({
+    f"NEO-2B-SFT-OV-LLaVA-llava66k-DRIPTF-2x-weighted-topk-nbr_l2_2d": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-2B-SFT",
+        lora_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk_nbr_l2_2d",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="drip_transformer",
+        compression_ratio=0.5,
+        drip_transformer_path=f"{DRIPTF_CKPTS}/NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk_nbr_l2_2d/drip_transformer.bin",
+        drip_tf_dim=512,
+        drip_tf_layers=1,
+        drip_tf_heads=8,
+        drip_tf_mlp_ratio=4,
+        drip_tf_inference_mode="topk",
+        drip_tf_struct_prior="nbr_l2_2d",
+        drip_tf_pool_mode="weighted",
+        drip_tf_train_selection="topk",
+        drip_tf_struct_scale_init=1.5,
+    )
+})
 
 
 # DRIP-Transformer v2 + LoRA (nbr_l2_2d structural residual prior + weighted segment pooling + topk training)

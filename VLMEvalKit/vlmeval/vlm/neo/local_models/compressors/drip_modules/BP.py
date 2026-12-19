@@ -77,16 +77,16 @@ class BoundaryPredictor(nn.Module):
         )
         print(f"👔👔👔 # of linear layers: {sum(1 for m in self.boundary_predictor if isinstance(m, nn.Linear))}")
 
-        # FIXME: Structural feature input projection
-        self.struct_in_proj = nn.Linear(3, d_model)
-        self.struct_scale = nn.Parameter(torch.tensor(1.5, dtype=torch.float32))
-        # Small output-head initialization
-        nn.init.normal_(
-            self.boundary_predictor[-1].weight,
-            mean=0.0,
-            std=0.05 / math.sqrt(d_inner),
-        )
-        nn.init.zeros_(self.boundary_predictor[-1].bias)
+        # # FIXME: Structural feature input projection
+        # self.struct_in_proj = nn.Linear(3, d_model)
+        # self.struct_scale = nn.Parameter(torch.tensor(1.5, dtype=torch.float32))
+        # # Small output-head initialization
+        # nn.init.normal_(
+        #     self.boundary_predictor[-1].weight,
+        #     mean=0.0,
+        #     std=0.05 / math.sqrt(d_inner),
+        # )
+        # nn.init.zeros_(self.boundary_predictor[-1].bias)
 
         if smart_init:
             first = self.boundary_predictor[0]
@@ -105,19 +105,19 @@ class BoundaryPredictor(nn.Module):
         # Hidden is of shape [seq_len x bs x d_model]
         # Boundaries we return are [bs x seq_len]
 
-        # FIXME: Structural feature fusion
-        hidden = hidden + self.struct_in_proj(
-            struct_feats.to(hidden)
-        ).transpose(0, 1)
+        # # FIXME: Structural feature fusion
+        # hidden = hidden + self.struct_in_proj(
+        #     struct_feats.to(hidden)
+        # ).transpose(0, 1)
 
         boundary_logits = self.boundary_predictor(hidden).squeeze(-1).transpose(0, 1)
 
-        # FIXME: Structural logit bias
-        boundary_logits = (
-            boundary_logits
-            + self.struct_scale.to(boundary_logits)
-            * z_struct.to(boundary_logits)
-        )
+        # # FIXME: Structural logit bias
+        # boundary_logits = (
+        #     boundary_logits
+        #     + self.struct_scale.to(boundary_logits)
+        #     * z_struct.to(boundary_logits)
+        # )
 
         self.last_logits = boundary_logits  # NEW
         boundary_probs = torch.sigmoid(boundary_logits)
@@ -150,19 +150,19 @@ class BoundaryPredictor(nn.Module):
 
     def inference(self, hidden, verbose=False, z_struct=None, struct_feats=None):
 
-        # FIXME: Structural feature fusion
-        hidden = hidden + self.struct_in_proj(
-            struct_feats.to(hidden)
-        ).transpose(0, 1)
+        # # FIXME: Structural feature fusion
+        # hidden = hidden + self.struct_in_proj(
+        #     struct_feats.to(hidden)
+        # ).transpose(0, 1)
 
         boundary_logits = self.boundary_predictor(hidden).squeeze(-1).transpose(0, 1)
 
-        # FIXME: Structural logit bias
-        boundary_logits = (
-            boundary_logits
-            + self.struct_scale.to(boundary_logits)
-            * z_struct.to(boundary_logits)
-        )
+        # # FIXME: Structural logit bias
+        # boundary_logits = (
+        #     boundary_logits
+        #     + self.struct_scale.to(boundary_logits)
+        #     * z_struct.to(boundary_logits)
+        # )
         # boundary_logits = z_struct
 
         self.last_logits = boundary_logits  # NEW
@@ -380,7 +380,6 @@ def downsample_with_indices(boundaries: torch.Tensor, hidden: torch.Tensor, null
     S = int(seg_counts.max().item())
 
     # If no segments at all in the batch, return a single null segment
-    # FIXME: there is a bug here
     if S == 0:
         # shape [1, B, D]
         # return null_group.expand(1, B, D).to(hidden.dtype).to(hidden.device)

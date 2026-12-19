@@ -159,7 +159,7 @@ class NEOVisionEmbeddings(nn.Module):
         self.compression_ratio = getattr(config, "compression_ratio", 1.0)
 
         compressor_kwargs = {}
-        if self.vtc_method in ["drip", "drip_prune", "drip_transformer"]:
+        if self.vtc_method in ["drip", "drip_prune"]:
             # NOTE: we can tune some hyperparameters (e.g., temperature) for DRIP
             compressor_kwargs = {
                 "hidden_size": self.llm_embed_dim,

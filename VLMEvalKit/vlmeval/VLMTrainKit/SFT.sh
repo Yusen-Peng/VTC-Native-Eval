@@ -1,14 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=NEO_continue_SFT_9B_DRIP_2x_prior
-#SBATCH --output=NEO_continue_SFT_9B_DRIP_2x_prior.log
+#SBATCH --job-name=NEO_continue_SFT_9B_LLM_DRIP_4x_layer7
+#SBATCH --output=NEO_continue_SFT_9B_LLM_DRIP_4x_layer7.log
 #SBATCH --account=PAS2836
-#SBATCH --partition=nextgen
+#SBATCH --partition=quad
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=128G
-#SBATCH --time=16:00:00
+#SBATCH --time=18:00:00
 
 module load miniconda3/24.1.2-py310
 conda deactivate
@@ -37,7 +37,7 @@ entry_file="./neo/train/train.py"
 
 datasets="llava_665k%10"
 
-run_name="NEO_continue_SFT_9B_DRIP_2x_prior"
+run_name="NEO_continue_SFT_9B_LLM_DRIP_4x_layer7"
 output_dir="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/${run_name}"
 
 args=(
@@ -71,17 +71,17 @@ args=(
     --run_name "${run_name}"
     --report_to none
 
-    --vtc_method drip
-    # --vtc_method drip_transformer
-    --compression_ratio 0.5
-    --drip_temperature 0.1
+    # --vtc_method drip
+    # # --vtc_method drip_transformer
+    # --compression_ratio 0.5
+    # --drip_temperature 0.1
 
 
     # --llm_vtc_method "llm_fixed"
-    # --llm_vtc_method "llm_drip"
-    # --llm_drip_temperature 0.1
-    # --llm_compression_ratio 0.5
-    # --compression_layer 7
+    --llm_vtc_method "llm_drip"
+    --llm_drip_temperature 0.1
+    --llm_compression_ratio 0.25
+    --compression_layer 7
 
 )
 

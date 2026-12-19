@@ -14,8 +14,8 @@ python scaling_pareto.py
 # Configuration
 # ============================================================
 
-CSV_2B = "training_free_2B.csv"
-CSV_9B = "training_free_9B.csv"
+CSV_2B = "results_2B.csv"
+CSV_9B = "results_9B.csv"
 
 COARSE = ["MMBench", "MME", "MMMU", "RealWorldQA"]
 OCR = ["TextVQA", "DocVQA", "OCRBench", "ChartQA"]
@@ -33,6 +33,7 @@ MARKERS = {
     "ToMe": "D",
     "PruneSID": "P",
     "CDPruner": "H",
+    "VLVLM": "d",
     "FastV-2": "v",
     "PyramidDrop-16": "X",
     "baseline": "*",

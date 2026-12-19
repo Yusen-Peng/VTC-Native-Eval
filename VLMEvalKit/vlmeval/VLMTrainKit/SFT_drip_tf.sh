@@ -1,13 +1,14 @@
 #!/bin/bash
 #SBATCH --account=PAS2836
-#SBATCH --job-name=driptf_sft
+#SBATCH --job-name=NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk_nbr_l2_2d
+#SBATCH --output=NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk_nbr_l2_2d.log
 #SBATCH --partition=nextgen
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --gpus-per-node=1
 #SBATCH --cpus-per-task=16
 #SBATCH --mem=128G
-#SBATCH --time=4:00:00
+#SBATCH --time=13:00:00
 #
 # LoRA SFT of NEO-2B with DRIP-Transformer (vtc_method=drip_transformer).
 # Follows SFT_vtc.sh: 1 epoch of llava_665k%10 (488 steps), global batch 128,
@@ -51,19 +52,17 @@ SAVE_STEPS=${SAVE_STEPS:-10}
 
 module reset
 module load miniconda3/24.1.2-py310
-export SCRATCH=/fs/scratch/PAS2836/$USER
-source activate "$SCRATCH/conda/envs/neo"
-
+conda activate neo
 unset TRANSFORMERS_CACHE HUGGINGFACE_HUB_CACHE
-export HF_HOME=$SCRATCH/hf
+export HF_HOME=/fs/scratch/PAS2836/yusenpeng_cache/huggingface
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-
-REPO=${REPO:-$SCRATCH/VTC-Native-Eval}
+REPO=/users/PAS2912/yusenpeng/VTC-Eval
 cd "$REPO/VLMEvalKit/vlmeval/VLMTrainKit"
 
-run_name="NEO_continue_SFT_LLaVA_OV_llava66k_DRIPTF_${RATIO}x${SUFFIX:-}"
-output_dir="$SCRATCH/VTC-Native-Eval-ckpts/output/${run_name}"
+run_name="NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk_nbr_l2_2d"
+# output_dir="$SCRATCH/VTC-Native-Eval-ckpts/output/${run_name}"
+output_dir="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/${run_name}"
 
 if [ -z "${MAX_STEPS:-}" ] && [ -f "$output_dir/trainer_state.json" ]; then
     echo "===== $(date) :: ${run_name} already finished ($output_dir/trainer_state.json), nothing to do ====="

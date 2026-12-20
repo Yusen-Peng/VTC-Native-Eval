@@ -1,6 +1,6 @@
 #!/bin/bash
-#SBATCH --job-name=NEO_continue_SFT_9B_LLM_DRIP_4x_layer7
-#SBATCH --output=NEO_continue_SFT_9B_LLM_DRIP_4x_layer7.log
+#SBATCH --job-name=NEO_continue_SFT_2B_LLM_DRIP_8x_layer7
+#SBATCH --output=NEO_continue_SFT_2B_LLM_DRIP_8x_layer7.log
 #SBATCH --account=PAS2836
 #SBATCH --partition=quad
 #SBATCH --nodes=1
@@ -37,7 +37,7 @@ entry_file="./neo/train/train.py"
 
 datasets="llava_665k%10"
 
-run_name="NEO_continue_SFT_9B_LLM_DRIP_4x_layer7"
+run_name="NEO_continue_SFT_2B_LLM_DRIP_8x_layer7"
 output_dir="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/${run_name}"
 
 args=(
@@ -80,7 +80,7 @@ args=(
     # --llm_vtc_method "llm_fixed"
     --llm_vtc_method "llm_drip"
     --llm_drip_temperature 0.1
-    --llm_compression_ratio 0.25
+    --llm_compression_ratio 0.125
     --compression_layer 7
 
 )

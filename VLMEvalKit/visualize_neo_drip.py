@@ -46,7 +46,7 @@ COMPRESSION_RATIO = 0.5
 
 # =================================================================================
 
-MODEL_BASE = "Paranioar/NEO1_0-2B-SFT"
+# MODEL_BASE = "Paranioar/NEO1_0-2B-SFT"
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_baseline/drip_transformer.bin"
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_weighted/drip_transformer.bin"
 # DRIP_WEIGHT_PATH = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_2B_DRIPTF_2x_weighted_topk/drip_transformer.bin"

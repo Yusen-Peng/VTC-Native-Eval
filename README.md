@@ -22,6 +22,9 @@ salloc --nodes=1 --ntasks-per-node=1 --gpus-per-node=1 -A PAS2836 --partition de
 module load miniconda3/24.1.2-py310
 conda activate neo
 cd VLMEvalKit
+set -a
+source .env
+set +a
 export LMUData=/fs/scratch/PAS2836/yusenpeng_dataset/VLMEvalKit_data
 
 
@@ -41,6 +44,7 @@ python run.py --data ChartQA_TEST --model NEO-2B-SFT --verbose
 python run.py --data SIUO_MCQ --model NEO-2B-SFT --verbose
 python run.py --data M3oralBench --model NEO-2B-SFT --verbose
 python run.py --data vlms_are_biased_main --model NEO-2B-SFT --verbose
+python run.py --data MSSBench --model NEO-2B-SFT --verbose --judge gpt-4o-mini
 
 ```
 

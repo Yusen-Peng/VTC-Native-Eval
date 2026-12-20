@@ -2441,6 +2441,16 @@ neo_series = {
         compression_layer=7,
         llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer7/llm_drip.bin"
     ),
+    "NEO-9B-SFT-OV-LLaVA-llava66k-LLM_DRIP-4x-layer7": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        lora_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_4x_layer7",
+        llm_vtc_method="llm_drip",
+        llm_compression_ratio=0.25,
+        compression_layer=7,
+        llm_drip_path="/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_4x_layer7/llm_drip.bin"
+    ),
+
 
 
     "NEO-2B-SFT-OV-LLaVA-llava66k-LLM_DRIP-2x-layer13": partial(

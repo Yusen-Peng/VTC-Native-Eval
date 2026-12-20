@@ -83,6 +83,9 @@ from .m4bench import M4Bench
 from .siuo_mcq import SIUOMCQDataset
 from .m3oralbench import M3oralBenchDataset
 from .image_vqa import VLMsAreBiased
+from .mssbench import MSSBenchDataset
+from .siuo_gen import SIUOGenDataset
+from .mmsafetybench import MMSafetyBenchDataset
 
 
 class ConcatDataset(ImageBaseDataset):
@@ -213,6 +216,7 @@ IMAGE_DATASET = [
     OmniEarthMCQBench, VisFactor, OSTDataset, OCRBench_v2, TreeBench, CVQA, M4Bench,
     AyaVisionBench, TopViewRS, VLMBias,
     SIUOMCQDataset, M3oralBenchDataset, VLMsAreBiased,
+    MSSBenchDataset, SIUOGenDataset, MMSafetyBenchDataset,
 ]
 
 VIDEO_DATASET = [

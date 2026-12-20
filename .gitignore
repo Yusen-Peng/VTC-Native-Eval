@@ -4,3 +4,4 @@ outputs/
 output/
 __pycache__/
 yusen.md
+.env

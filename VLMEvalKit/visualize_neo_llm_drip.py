@@ -3,7 +3,7 @@
 Place this file alongside visualize_neo_drip.py in VLMEvalKit.
 
 Example:
-  python visualize_neo_llm_drip.py --dataset general --compression_layer 1
+  python visualize_neo_llm_drip.py --dataset general --compression_layer 1 --compression_ratio 0.5
 """
 
 import argparse
@@ -16,14 +16,11 @@ import visualize_neo_drip as shared
 from vlmeval.vlm.neo.local_models.configuration_neo_chat import NEOChatConfig
 from vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
 
-# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_1/llm_drip.bin"
-# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_2/llm_drip.bin"
 # DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_13/llm_drip.bin"
-# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_20/llm_drip.bin"
 
+# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer7/llm_drip.bin"
 
-# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer1/llm_drip.bin"
-DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer7/llm_drip.bin"
+DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_4x_layer7/llm_drip.bin"
 
 
 

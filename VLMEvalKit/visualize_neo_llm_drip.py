@@ -17,10 +17,13 @@ from vlmeval.vlm.neo.local_models.configuration_neo_chat import NEOChatConfig
 from vlmeval.vlm.neo.local_models.modeling_neo_chat import NEOChatModel
 
 # DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_2x_layer_13/llm_drip.bin"
+DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_4x_layer_13/llm_drip.bin"
+# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_LLaVA_OV_llava66k_LLM_DRIP_8x_layer_13/llm_drip.bin"
+
 
 # DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_2x_layer7/llm_drip.bin"
-
-DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_4x_layer7/llm_drip.bin"
+# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_4x_layer7/llm_drip.bin"
+# DEFAULT_CHECKPOINT = "/fs/scratch/PAS2836/yusenpeng_checkpoint/VTC-Native-Eval-ckpts/output/NEO_continue_SFT_9B_LLM_DRIP_8x_layer7/llm_drip.bin"
 
 
 

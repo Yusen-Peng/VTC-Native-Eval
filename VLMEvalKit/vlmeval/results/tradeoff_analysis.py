@@ -4,17 +4,15 @@ import matplotlib.pyplot as plt
 """
 module load miniconda3/24.1.2-py310
 conda activate neo
-
-
 cd VLMEvalKit/vlmeval/results
 python tradeoff_analysis.py
 """
 
-# baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
-# csv_path = "results_2B.csv"
+baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
+csv_path = "results_2B.csv"
 
-baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
-csv_path = "results_9B.csv"
+# baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
+# csv_path = "results_9B.csv"
 
 coarse_benchmarks = [
     "MMBench",
@@ -91,6 +89,7 @@ methods = [
     "FastV-2",
     "FastV-16",
     "PyramidDrop-16",
+    "LLM-VLVLM"
 ]
 
 method_styles = {
@@ -106,6 +105,7 @@ method_styles = {
     "VLVLM":           {"marker": "s", "color": "gold"},
     "LLM-fixed pooling": {"marker": "o", "color": "lightblue"},
     "LLM-fixed pooling(train)": {"marker": "o", "color": "deepskyblue"},
+    "LLM-VLVLM": {"marker": "s", "color": "darkgoldenrod"},
     "FastV-2":         {"marker": "v", "color": "tab:gray"},
     "FastV-16":        {"marker": "v", "color": "tab:pink"},
     "PyramidDrop-16":  {"marker": "X", "color": "tab:brown"},

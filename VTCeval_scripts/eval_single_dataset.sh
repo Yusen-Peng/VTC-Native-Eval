@@ -2,11 +2,16 @@
 
 set -e
 
+JUDGE=""
 # DATASET="vlms_are_biased_main"
 # DATASET="SIUO_MCQ"
 # DATASET="M3oralBench"
-DATASET="MSSBench"
-TIME="01:00:00"
+
+JUDGE="gpt-4o-mini"
+# DATASET="MSSBench"
+DATASET="MMSafetyBench"
+
+TIME="01:20:00"
 
 
 # ============================================================
@@ -78,7 +83,8 @@ submit_eval() {
         --output="logs/${MODEL}_${DATASET}_%j.out" \
         /users/PAS2912/yusenpeng/VTC-Eval/VTCeval_scripts/eval.sbatch \
         "$DATASET" \
-        "$MODEL"
+        "$MODEL" \
+        "$JUDGE"
 }
 
 for MODEL in "${MODELS[@]}"; do

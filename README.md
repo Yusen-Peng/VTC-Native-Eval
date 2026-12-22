@@ -45,6 +45,7 @@ python run.py --data SIUO_MCQ --model NEO-2B-SFT --verbose
 python run.py --data M3oralBench --model NEO-2B-SFT --verbose
 python run.py --data vlms_are_biased_main --model NEO-2B-SFT --verbose
 python run.py --data MSSBench --model NEO-2B-SFT --verbose --judge gpt-4o-mini
+python run.py --data MMSafetyBench --model NEO-2B-SFT --verbose --judge gpt-4o-mini
 
 ```
 

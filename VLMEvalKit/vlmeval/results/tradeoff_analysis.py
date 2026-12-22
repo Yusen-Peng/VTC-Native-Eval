@@ -28,6 +28,13 @@ ocr_benchmarks = [
     "ChartQA",
 ]
 
+safety_benchmarks = [
+    "VLMsAreBiased",
+    "SIUO-MCQ",
+    "M3oralBench",
+    "MSSBench",
+]
+
 
 
 # ============================================================
@@ -65,6 +72,17 @@ df["OCR"] = df.apply(
     lambda row: aggregate_relative_performance(row, ocr_benchmarks),
     axis=1,
 )
+
+df["Safety"] = df.apply(
+    lambda row: aggregate_relative_performance(row, safety_benchmarks),
+    axis=1,
+)
+
+# Treat unevaluated models as missing rather than zero performance
+df.loc[
+    (df[safety_benchmarks] == 0).all(axis=1),
+    "Safety",
+] = float("nan")
 
 
 
@@ -117,17 +135,17 @@ method_styles = {
 # ============================================================
 
 def plot_performance(x_col, xlabel, filename):
-
     fig, axes = plt.subplots(
         1,
-        2,
-        figsize=(13, 5),
+        3,
+        figsize=(19.5, 5),
         sharey=True,
     )
 
     panels = [
         (axes[0], "Coarse", "Coarse-grained Benchmarks"),
         (axes[1], "OCR", "OCR Benchmarks"),
+        (axes[2], "Safety", "Safety & Bias Benchmarks"),
     ]
 
     for ax, metric, title in panels:
@@ -139,6 +157,7 @@ def plot_performance(x_col, xlabel, filename):
 
             method_df = (
                 df[df["Model"] == method]
+                .dropna(subset=[metric])
                 .sort_values("compression")
             )
 

@@ -144,6 +144,8 @@ class NEOChat(BaseModel):
                  # inference parameters
                  use_lmdeploy=False,
                  use_postprocess=False,
+                 text_only=False,
+                 max_merge_ratio=0.25,
                  **kwargs):
 
         assert best_of_n == 1
@@ -166,6 +168,7 @@ class NEOChat(BaseModel):
         # VTC
         self.vtc_method = vtc_method
         self.compression_ratio = compression_ratio
+        self.max_merge_ratio = max_merge_ratio
 
         if cot_prompt_version == 'r1':
             self.system_prompt = R1_SYSTEM_PROMPT
@@ -189,6 +192,7 @@ class NEOChat(BaseModel):
 
         self.model_path = model_path
         self.lora_path = lora_path
+        self.text_only = text_only
         self.tokenizer = AutoTokenizer.from_pretrained(model_path, use_fast=False)
 
 
@@ -245,6 +249,8 @@ class NEOChat(BaseModel):
                 config.vision_config.drip_tf_pool_mode = drip_tf_pool_mode
                 config.vision_config.drip_tf_train_selection = drip_tf_train_selection
                 config.vision_config.drip_tf_struct_scale_init = drip_tf_struct_scale_init
+            elif vtc_method == "tome":
+                config.vision_config.max_merge_ratio = max_merge_ratio
             config.vision_config.perceiver_queries = perceiver_queries
 
             print(f"[NEO VTC] method={config.vision_config.vtc_method}, compression_ratio={config.vision_config.compression_ratio}", flush=True)
@@ -446,6 +452,10 @@ class NEOChat(BaseModel):
 
     @torch.no_grad()
     def generate_inner(self, message, dataset=None):
+
+        if self.text_only:
+            message = [item for item in message if item["type"] == "text"]
+
         self.set_max_num(dataset)
         use_mpo_prompt = self.use_mpo_prompt and (self.use_cot or dataset in ['MMStar', 'HallusionBench', 'OCRBench'])
 

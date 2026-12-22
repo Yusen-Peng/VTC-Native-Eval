@@ -189,6 +189,9 @@ class NEOVisionEmbeddings(nn.Module):
                 "drip_transformer_path": getattr(config, "drip_transformer_path", None),
             }
 
+        # Add max_merge_ratio for ToME compressor if specified
+        if self.vtc_method == "tome":
+            compressor_kwargs["max_merge_ratio"] = getattr(config, "max_merge_ratio", 0.25)
 
         self.compressor = build_compressor(self.vtc_method, compression_ratio=self.compression_ratio, **compressor_kwargs)
 

@@ -26,6 +26,7 @@ class NEOVisionConfig(PretrainedConfig):
             compression_ratio=1.0,
             drip_path=None,
             drip_temperature=0.1,
+            max_merge_ratio=0.25,
             **kwargs,
     ):
         super().__init__(**kwargs)
@@ -45,6 +46,7 @@ class NEOVisionConfig(PretrainedConfig):
         self.compression_ratio = compression_ratio
         self.drip_path = drip_path
         self.drip_temperature = drip_temperature
+        self.max_merge_ratio = max_merge_ratio
 
     @classmethod
     def from_pretrained(cls, pretrained_model_name_or_path: Union[str, os.PathLike], **kwargs) -> 'PretrainedConfig':

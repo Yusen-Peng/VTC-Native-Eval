@@ -430,7 +430,8 @@ class NEOChatModel(PreTrainedModel):
         if verbose and pixel_values is not None:
             print(f'dynamic image size: {grid_hw * self.patch_size}')
 
-        for i in range(grid_hw.shape[0]):
+        # for i in range(grid_hw.shape[0]):
+        for i in range(grid_hw.shape[0] if grid_hw is not None else 0):
             # num_patch_token = int(grid_hw[i, 0] * grid_hw[i, 1] * self.downsample_ratio**2)
             num_patch_token = self._get_num_visual_tokens(grid_hw[i, 0], grid_hw[i, 1])
             image_tokens = IMG_START_TOKEN + IMG_CONTEXT_TOKEN * num_patch_token + IMG_END_TOKEN

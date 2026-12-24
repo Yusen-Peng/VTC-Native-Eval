@@ -42,10 +42,13 @@ from vlmeval.vlm.neo.utils import load_image_native, preprocess_pixel_values, sm
 
 # vtc_method -> (label used in training_free.csv, ratios); spatial 2x equals fixed 2x, as in summarize_table2.py
 METHODS = {
+    "text_only": ("TextOnly", [1]),
+    "tome-0.25": ("ToMe-0.25", [2, 4, 8]),
+    "tome-0.5": ("ToMe-0.5", [2, 4, 8]),
+
     "fixed": ("fixed pooling", [2, 4, 8]),
     "spatial": ("spatial pooling", [4, 8]),
     "random": ("random pruning", [2, 4, 8]),
-    "tome": ("ToMe", [2, 4, 8]),
     "prunesid": ("PruneSID", [2, 4, 8]),
     "cdpruner": ("CDPruner", [2, 4, 8]),
     "perceiver": ("Perceiver", [2, 4, 8]),  # untrained weights: FLOPs don't depend on them
@@ -209,6 +212,53 @@ def main():
         configs = [("none", f"NEO-{scale}-SFT", 1)]
         configs += [(m, label, r) for m, (label, ratios) in selected_methods.items() for r in ratios]
         for vtc_method, label, ratio in configs:
+            if vtc_method == "text_only":
+                template = get_conv_template(model.template)
+                template.system_message = model.system_message
+                template.append_message(template.roles[0], args.prompt)
+                template.append_message(template.roles[1], None)
+                input_ids = tokenizer(
+                    template.get_prompt(),
+                    return_tensors="pt",
+                )["input_ids"].to(vlm.device)
+
+                with torch.no_grad():
+                    input_embeds = model.language_model.get_input_embeddings()(
+                        input_ids
+                    )
+                    indexes = model.get_thw_indexes(input_ids[0], None)
+                    visual_mask = input_ids[0] == model.img_context_token_id
+
+                    llm, unsupported = count_llm(
+                        prefill_lm, input_embeds, indexes, visual_mask
+                    )
+
+                llm_latency = measure_latency(
+                    lambda: prefill_lm(input_embeds, indexes, visual_mask)
+                )
+
+                rows.append({
+                    "Model": f"{scale}-TextOnly",
+                    "scale": scale,
+                    "compression": 1.0,
+                    "visual_tokens": 0,
+                    "seq_len": input_ids.shape[1],
+                    "TFLOPs": llm / 1e12,
+                    "vision_TFLOPs": 0.0,
+                    "llm_TFLOPs": llm / 1e12,
+                    "vision_latency_ms": 0.0,
+                    "llm_latency_ms": llm_latency,
+                    "total_latency_ms": llm_latency,
+                })
+
+                print(
+                    f"{key} TextOnly: {input_ids.shape[1]} tokens | "
+                    f"{llm / 1e12:.4f} TFLOPs | "
+                    f"{llm_latency:.3f} ms",
+                    flush=True,
+                )
+                continue
+
             kwargs = {}
             measure_use_sdpa = None
             if vtc_method.startswith("perceiver"):
@@ -221,6 +271,13 @@ def main():
                     "hidden_size": embeddings.llm_embed_dim,
                     "intermediate_size": embeddings.llm_embed_dim * 2,
                 }
+
+            if vtc_method.startswith("tome-"):
+                kwargs = {
+                    "max_merge_ratio": float(vtc_method.split("-")[1]),
+                }
+                vtc_method = "tome"
+            
             elif vtc_method.startswith("drip_transformer"):
                 n_layers = 2 if vtc_method.endswith("_2l") else 1
                 measure_use_sdpa = not vtc_method.endswith("_explicit")

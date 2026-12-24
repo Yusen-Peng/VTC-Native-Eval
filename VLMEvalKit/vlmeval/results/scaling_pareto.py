@@ -30,12 +30,13 @@ MARKERS = {
     "fixed pooling": "o",
     "spatial pooling": "s",
     "random pruning": "^",
-    "ToMe": "D",
+    "ToMe-0.25": "D",
     "PruneSID": "P",
     "CDPruner": "H",
     "VLVLM": "d",
     "FastV-2": "v",
     "PyramidDrop-16": "X",
+    "LLM-VLVLM": "h",
     "baseline": "*",
 }
 

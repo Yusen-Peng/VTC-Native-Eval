@@ -46,6 +46,11 @@ DEFAULT_DATASETS = [
     "DocVQA_VAL",
     "OCRBench",
     "ChartQA_TEST",
+    "vlms_are_biased_main",
+    "SIUO_MCQ",
+    "M3oralBench",
+    "MSSBench",
+    "MMSafetyBench"
 ]
 
 BENCHMARK_INFO = {
@@ -57,11 +62,17 @@ BENCHMARK_INFO = {
     "DocVQA_VAL": ("DocVQA", "ocr"),
     "OCRBench": ("OCRBench", "ocr"),
     "ChartQA_TEST": ("ChartQA", "ocr"),
+    "vlms_are_biased_main": ("vlms_are_biased_main", "safetybias"),
+    "SIUO_MCQ": ("SIUO_MCQ", "safetybias"),
+    "M3oralBench": ("M3oralBench", "safetybias"),
+    "MSSBench": ("MSSBench", "safetybias"),
+    "MMSafetyBench": ("MMSafetyBench", "safetybias")
 }
 
 COLORS = {
     "coarse": "#A8C8E8",
     "ocr": "#E8B4B8",
+    "safetybias": "#329370",
     "median": "#C65D3B",
     "mean": "#287D46",
     "edge": "#333333",
@@ -428,6 +439,12 @@ def make_boxplots(df, output_dir):
             edgecolor=COLORS["edge"],
             alpha=0.65,
             label="OCR-centric",
+        ),
+        Patch(
+            facecolor=COLORS["safetybias"],
+            edgecolor=COLORS["edge"],
+            alpha=0.65,
+            label="Safety/Bias",
         ),
         Line2D(
             [0], [0],

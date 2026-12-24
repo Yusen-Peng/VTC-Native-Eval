@@ -33,6 +33,7 @@ safety_benchmarks = [
     "SIUO-MCQ",
     "M3oralBench",
     "MSSBench",
+    "MMSafetyBench"
 ]
 
 
@@ -85,6 +86,9 @@ df.loc[
 ] = float("nan")
 
 
+# Extract text-only baseline AFTER computing aggregate metrics
+text_baseline = df[df["Model"] == "TextOnly"].iloc[0]
+
 
 
 # ============================================================
@@ -97,7 +101,7 @@ methods = [
     "spatial pooling",
     "random pruning",
     "random pruning(train)",
-    "ToMe",
+    "ToMe-0.25",
     "PruneSID",
     "CDPruner",
     "Perceiver",
@@ -116,7 +120,7 @@ method_styles = {
     "spatial pooling": {"marker": "o", "color": "tab:orange"},
     "random pruning":  {"marker": "^", "color": "tab:green"},
     "random pruning(train)": {"marker": "^", "color": "tab:olive"},
-    "ToMe":            {"marker": "P", "color": "tab:red"},
+    "ToMe-0.25":            {"marker": "P", "color": "tab:red"},
     "PruneSID":        {"marker": "P", "color": "tab:purple"},
     "CDPruner":        {"marker": "P", "color": "tab:cyan"},
     "Perceiver":        {"marker": "H", "color": "magenta"},
@@ -134,131 +138,339 @@ method_styles = {
 # Reusable plotting function
 # ============================================================
 
+from matplotlib.lines import Line2D
+from matplotlib.ticker import MultipleLocator, MaxNLocator
+
+
 def plot_performance(x_col, xlabel, filename):
-    fig, axes = plt.subplots(
-        1,
-        3,
-        figsize=(19.5, 5),
-        sharey=True,
-    )
 
-    panels = [
-        (axes[0], "Coarse", "Coarse-grained Benchmarks"),
-        (axes[1], "OCR", "OCR Benchmarks"),
-        (axes[2], "Safety", "Safety & Bias Benchmarks"),
-    ]
+    # ========================================================
+    # Publication style
+    # ========================================================
+    rc_params = {
+        "font.family": "serif",
+        "font.serif": ["STIXGeneral", "DejaVu Serif"],
+        "mathtext.fontset": "stix",
 
-    for ax, metric, title in panels:
+        "font.size": 8,
+        "axes.labelsize": 9,
+        "axes.titlesize": 9,
+        "axes.titleweight": "bold",
+        "axes.linewidth": 0.7,
 
-        # ----------------------------------------------------
-        # Compression methods
-        # ----------------------------------------------------
-        for method in methods:
+        "xtick.labelsize": 8,
+        "ytick.labelsize": 8,
+        "xtick.major.width": 0.7,
+        "ytick.major.width": 0.7,
+        "xtick.major.size": 3,
+        "ytick.major.size": 3,
 
-            method_df = (
-                df[df["Model"] == method]
-                .dropna(subset=[metric])
-                .sort_values("compression")
+        "legend.fontsize": 7,
+        "legend.frameon": False,
+
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+        "savefig.dpi": 300,
+    }
+
+    # Refined publication colors
+    paper_colors = {
+        "fixed pooling":            "#4477AA",
+        "fixed pooling(train)":     "#4477AA",
+        "spatial pooling":          "#EE7733",
+        "random pruning":           "#228833",
+        "random pruning(train)":    "#228833",
+        "ToMe-0.25":                "#CC3311",
+        "PruneSID":                 "#AA4499",
+        "CDPruner":                 "#009988",
+        "Perceiver":                "#CC6677",
+        "VLVLM":                    "#BB8800",
+        "LLM-fixed pooling":        "#33AACC",
+        "LLM-fixed pooling(train)": "#33AACC",
+        "LLM-VLVLM":                "#886600",
+        "FastV-2":                  "#667788",
+        "FastV-16":                 "#8877BB",
+        "PyramidDrop-16":           "#885544",
+    }
+
+    legend_names = {
+        "fixed pooling":            "Fixed pooling",
+        "fixed pooling(train)":     "Fixed (train)",
+        "spatial pooling":          "Spatial pooling",
+        "random pruning":           "Random pruning",
+        "random pruning(train)":    "Random (train)",
+        "LLM-fixed pooling":        "LLM-Fixed",
+        "LLM-fixed pooling(train)": "LLM-Fixed (train)",
+    }
+
+    with plt.rc_context(rc_params):
+
+        fig, axes = plt.subplots(
+            1,
+            3,
+            figsize=(7.2, 2.9),
+            sharey=True,
+            sharex=True,
+        )
+
+        panels = [
+            (axes[0], "Coarse", "(a) Coarse-grained"),
+            (axes[1], "OCR", "(b) OCR"),
+            (axes[2], "Safety", "(c) Safety & Bias"),
+        ]
+
+        # Collect unique legend entries across all panels
+        legend_entries = {}
+
+        # ====================================================
+        # Plot each panel
+        # ====================================================
+
+        for ax, metric, title in panels:
+
+            # ------------------------------------------------
+            # Reference lines
+            # ------------------------------------------------
+
+            ax.axhline(
+                100,
+                linestyle="--",
+                linewidth=0.8,
+                color="#999999",
+                zorder=1,
             )
 
-            if method_df.empty:
-                continue
-
-            style = method_styles[method]
-
-            ax.plot(
-                method_df[x_col],
-                method_df[metric],
-                marker=style["marker"],
-                color=style["color"],
-                markersize=8,
-                linewidth=2,
-                label=method,
+            ax.axhline(
+                text_baseline[metric],
+                linestyle=":",
+                linewidth=1.0,
+                color="#777777",
+                zorder=1,
             )
 
-        # ----------------------------------------------------
-        # Baseline model reference
-        # ----------------------------------------------------
-        ax.scatter(
-            [baseline[x_col]],
-            [100.0],
+            # ------------------------------------------------
+            # Compression methods
+            # ------------------------------------------------
+
+            for method in methods:
+
+                method_df = (
+                    df[df["Model"] == method]
+                    .dropna(subset=[metric, x_col])
+                    .sort_values("compression")
+                )
+
+                if method_df.empty:
+                    continue
+
+                style = method_styles[method]
+                label = legend_names.get(method, method)
+
+                line, = ax.plot(
+                    method_df[x_col],
+                    method_df[metric],
+                    marker=style["marker"],
+                    color=paper_colors.get(
+                        method, style["color"]
+                    ),
+                    linestyle="--" if "(train)" in method else "-",
+                    markersize=4,
+                    markeredgewidth=0.4,
+                    markeredgecolor="white",
+                    linewidth=1.25,
+                    label=label,
+                    zorder=3,
+                )
+
+                legend_entries.setdefault(label, line)
+
+            # ------------------------------------------------
+            # Full multimodal baseline
+            # ------------------------------------------------
+
+            ax.scatter(
+                baseline[x_col],
+                100.0,
+                marker="*",
+                s=85,
+                color="black",
+                edgecolors="white",
+                linewidths=0.4,
+                zorder=10,
+                clip_on=False,
+            )
+
+            # ------------------------------------------------
+            # Text-only baseline
+            # ------------------------------------------------
+
+            if x_col != "compression":
+                ax.scatter(
+                    text_baseline[x_col],
+                    text_baseline[metric],
+                    marker="o",
+                    s=25,
+                    color="#666666",
+                    edgecolors="white",
+                    linewidths=0.4,
+                    zorder=10,
+                    clip_on=False,
+                )
+
+            # ------------------------------------------------
+            # Panel formatting
+            # ------------------------------------------------
+
+            ax.set_title(title, pad=7)
+
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+
+            ax.spines["left"].set_color("#444444")
+            ax.spines["bottom"].set_color("#444444")
+
+            ax.tick_params(
+                axis="both",
+                direction="out",
+                colors="#333333",
+            )
+
+            ax.grid(
+                axis="y",
+                linestyle="-",
+                linewidth=0.45,
+                color="#E5E5E5",
+                zorder=0,
+            )
+
+            ax.set_axisbelow(True)
+
+            # ------------------------------------------------
+            # X-axis configuration
+            # ------------------------------------------------
+
+            if x_col == "compression":
+
+                ax.set_xticks([1, 2, 4, 8])
+                ax.set_xticklabels(["1×", "2×", "4×", "8×"])
+
+            elif x_col == "TFLOPs":
+
+                if baseline_model == "NEO-2B-SFT":
+                    ax.xaxis.set_major_locator(
+                        MultipleLocator(4)
+                    )
+                    ax.set_xlim(
+                        0, max(14.5, ax.get_xlim()[1])
+                    )
+
+                elif baseline_model == "NEO-9B-SFT":
+                    ax.xaxis.set_major_locator(
+                        MultipleLocator(10)
+                    )
+                    ax.set_xlim(
+                        0, max(50, ax.get_xlim()[1])
+                    )
+
+            elif x_col in [
+                "stress_total_latency_ms",
+                "docvqa_latency_ms",
+            ]:
+                ax.xaxis.set_major_locator(
+                    MaxNLocator(nbins=4)
+                )
+                ax.set_xlim(left=0)
+
+        # ====================================================
+        # Shared axes
+        # ====================================================
+
+        axes[0].set_ylim(
+            0,
+            max(110, axes[0].get_ylim()[1]),
+        )
+
+        axes[0].yaxis.set_major_locator(
+            MultipleLocator(20)
+        )
+
+        axes[0].set_ylabel(
+            "Relative Performance (%)",
+            labelpad=5,
+        )
+
+        fig.supxlabel(
+            xlabel,
+            fontsize=9,
+            y=0.045,
+        )
+
+        # ====================================================
+        # Baseline legend entries
+        # ====================================================
+
+        legend_entries[baseline_model] = Line2D(
+            [0], [0],
+            color="#999999",
+            linestyle="--",
             marker="*",
-            s=180,
-            color="black",
-            label=f"{baseline_model}",
-            zorder=10,
+            markerfacecolor="black",
+            markeredgecolor="black",
+            markersize=7,
+            linewidth=0.8,
         )
 
-        ax.axhline(
-            100,
-            linestyle="--",
-            linewidth=1.2,
-            color="gray",
-            alpha=0.7,
+        legend_entries["Text-only"] = Line2D(
+            [0], [0],
+            color="#666666",
+            linestyle=":",
+            marker="o",
+            markersize=4,
+            linewidth=1.0,
         )
 
-        # ----------------------------------------------------
-        # Formatting
-        # ----------------------------------------------------
-        ax.set_title(title, fontsize=14)
-        ax.set_xlabel(xlabel, fontsize=12)
+        # ====================================================
+        # Shared legend
+        # ====================================================
 
-        ax.grid(
-            True,
-            linestyle="--",
-            alpha=0.3,
+        fig.legend(
+            handles=list(legend_entries.values()),
+            labels=list(legend_entries.keys()),
+            loc="upper center",
+            bbox_to_anchor=(0.5, 0.99),
+            ncol=6,
+            frameon=False,
+            handlelength=2.0,
+            handletextpad=0.5,
+            columnspacing=1.1,
+            labelspacing=0.5,
+            borderaxespad=0,
         )
 
-        if x_col == "compression":
-            ax.set_xticks([1, 2, 4, 8])
-            ax.set_xticklabels(["1×", "2×", "4×", "8×"])
+        # ====================================================
+        # Final layout
+        # ====================================================
 
-        elif x_col == "TFLOPs":
-            if baseline_model == "NEO-2B-SFT":
-                ax.set_xticks([0, 2, 4, 6, 8, 10, 12, 14])
-                ax.set_xlim(0, 14.5)
-            elif baseline_model == "NEO-9B-SFT":
-                ax.set_xticks([0, 5, 10, 20, 30, 40, 45])
-                ax.set_xlim(0, 50)
+        fig.subplots_adjust(
+            left=0.085,
+            right=0.985,
+            bottom=0.19,
+            top=0.73,
+            wspace=0.12,
+        )
 
-        elif x_col == "stress_total_latency_ms":
-            ax.set_xlim(left=0)
-        elif x_col == "docvqa_latency_ms":
-            ax.set_xlim(left=0)
+        # ====================================================
+        # Vector PDF export
+        # ====================================================
 
-    axes[0].set_ylabel(
-        f"Relative Performance vs. {baseline_model} (%)",
-        fontsize=12,
-    )
+        fig.savefig(
+            f"{filename}.pdf",
+            format="pdf",
+            facecolor="white",
+        )
 
-    # ========================================================
-    # Shared legend
-    # ========================================================
-
-    handles, labels = axes[0].get_legend_handles_labels()
-
-    fig.legend(
-        handles,
-        labels,
-        loc="upper center",
-        bbox_to_anchor=(0.5, 1.04),
-        ncol=(len(methods) + 2)//2,
-        frameon=False,
-    )
-
-    plt.tight_layout()
-    plt.subplots_adjust(top=0.85)
-
-    # ========================================================
-    # Save figures
-    # ========================================================
-
-    plt.savefig(
-        f"{filename}.pdf",
-        bbox_inches="tight",
-    )
-
-    plt.show()
+        plt.show()
+        plt.close(fig)
 
 # ============================================================
 # Performance vs. TFLOPs
@@ -280,10 +492,3 @@ plot_performance(
     xlabel="Prefill Latency (ms)",
     filename=f"training_free_latency_{baseline_model}",
 )
-
-
-# plot_performance(
-#     x_col="docvqa_latency_ms",
-#     xlabel="DocVQA Latency (ms)",
-#     filename=f"training_free_docvqa_latency_{baseline_model}",
-# )

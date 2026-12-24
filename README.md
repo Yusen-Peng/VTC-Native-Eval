@@ -58,7 +58,7 @@ bash VTCeval_scripts/eval_all.sh <model_name>
 Run one single dataset for ALL models:
 
 ```bash
-bash VTCeval_scripts/eval_single_dataset.sh
+bash VTCeval_scripts/eval_single_dataset.sh <dataset_name> <judge>
 ```
 
 Measure FLOPs:

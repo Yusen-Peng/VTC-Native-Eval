@@ -30,6 +30,10 @@ submit_eval "TextVQA"     "TextVQA_VAL"    "01:30:00"
 submit_eval "DocVQA"      "DocVQA_VAL"     "03:00:00"
 submit_eval "OCRBench"    "OCRBench"       "00:35:00"
 submit_eval "ChartQA"     "ChartQA_TEST"   "00:55:00"
+submit_eval "SIUO_MCQ"    "SIUO_MCQ"       "01:00:00"
+submit_eval "vlms_are_biased_main" "vlms_are_biased_main" "01:00:00"
+submit_eval "M3oralBench"  "M3oralBench"   "01:00:00"
 
 # benchmarks requiring an LLM judge
 submit_eval "MSSBench"    "MSSBench"       "01:00:00" "gpt-4o-mini"
+submit_eval "MMSafetyBench" "MMSafetyBench" "01:00:00" "gpt-4o-mini"

@@ -1980,6 +1980,40 @@ neo_series = {
         vtc_method="tome",
         compression_ratio=0.125,
     ),
+
+    "NEO-9B-SFT-ToMe-2x-0.5": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="tome",
+        compression_ratio=0.5,
+        max_merge_ratio=0.5
+    ),
+    "NEO-9B-SFT-ToMe-4x-0.5": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="tome",
+        compression_ratio=0.25,
+        max_merge_ratio=0.5
+    ),
+    "NEO-9B-SFT-ToMe-8x-0.5": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_0-9B-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="tome",
+        compression_ratio=0.125,
+        max_merge_ratio=0.5
+    ),
     "NEO-9B-SFT-PruneSID-2x": partial(
         NEOChat,
         model_path="Paranioar/NEO1_0-9B-SFT",
@@ -2750,5 +2784,10 @@ for grp in model_groups:
 
 supported_VLM["NEO-2B-SFT-TextOnly"] = partial(
     supported_VLM["NEO-2B-SFT"],
+    text_only=True,
+)
+
+supported_VLM["NEO-9B-SFT-TextOnly"] = partial(
+    supported_VLM["NEO-9B-SFT"],
     text_only=True,
 )

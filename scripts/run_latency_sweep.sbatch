@@ -18,23 +18,12 @@ PROBE=${PROBE:-0}
 OUT=${OUT:-vlmeval/results/latency_sweep_${SCALE}.csv}
 EXTRA_ARGS=${EXTRA_ARGS:-}
 
-module reset
 module load miniconda3/24.1.2-py310
-export SCRATCH=/fs/scratch/PAS2836/$USER
-source activate "$SCRATCH/conda/envs/neo"
-
-unset TRANSFORMERS_CACHE HUGGINGFACE_HUB_CACHE
-export HF_HOME=$SCRATCH/hf
-export HF_HUB_OFFLINE=1
-export TRANSFORMERS_OFFLINE=1
-export LMUData=$SCRATCH/LMUData
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-
-REPO=${REPO:-$SCRATCH/VTC-Native-Eval}
-cd "$REPO/VLMEvalKit"
+conda activate neo
+cd /users/PAS2912/yusenpeng/VTC-Eval/VLMEvalKit
+export LMUData=/fs/scratch/PAS2836/yusenpeng_dataset/VLMEvalKit_data
 
 echo "===== $(date) :: $MODEL (PROBE=$PROBE) ====="
-echo "commit: $(git -C "$REPO" rev-parse HEAD)"
 nvidia-smi -L
 
 if [ "$PROBE" = "1" ]; then

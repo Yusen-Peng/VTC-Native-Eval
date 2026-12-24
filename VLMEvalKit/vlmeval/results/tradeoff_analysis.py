@@ -1,5 +1,6 @@
 import pandas as pd
 import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
 
 """
 module load miniconda3/24.1.2-py310
@@ -102,6 +103,7 @@ methods = [
     "random pruning",
     "random pruning(train)",
     "ToMe-0.25",
+    "ToMe-0.5",
     "PruneSID",
     "CDPruner",
     "Perceiver",
@@ -121,6 +123,7 @@ method_styles = {
     "random pruning":  {"marker": "^", "color": "tab:green"},
     "random pruning(train)": {"marker": "^", "color": "tab:olive"},
     "ToMe-0.25":            {"marker": "P", "color": "tab:red"},
+    "ToMe-0.5":             {"marker": "P", "color": "darkred"},
     "PruneSID":        {"marker": "P", "color": "tab:purple"},
     "CDPruner":        {"marker": "P", "color": "tab:cyan"},
     "Perceiver":        {"marker": "H", "color": "magenta"},
@@ -142,7 +145,11 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import MultipleLocator, MaxNLocator
 
 
-def plot_performance(x_col, xlabel, filename):
+def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=False):
+    plot_methods = (
+        methods if selected_methods is None
+        else selected_methods
+    )
 
     # ========================================================
     # Publication style
@@ -181,6 +188,7 @@ def plot_performance(x_col, xlabel, filename):
         "random pruning":           "#228833",
         "random pruning(train)":    "#228833",
         "ToMe-0.25":                "#CC3311",
+        "ToMe-0.5":                 "#990000",
         "PruneSID":                 "#AA4499",
         "CDPruner":                 "#009988",
         "Perceiver":                "#CC6677",
@@ -249,10 +257,57 @@ def plot_performance(x_col, xlabel, filename):
             )
 
             # ------------------------------------------------
+            # ToMe hyperparameter sensitivity region
+            # ------------------------------------------------
+            if shade_tome:
+                tome_025 = (
+                    df[df["Model"] == "ToMe-0.25"]
+                    [["compression", x_col, metric]]
+                    .dropna()
+                )
+
+                tome_05 = (
+                    df[df["Model"] == "ToMe-0.5"]
+                    [["compression", x_col, metric]]
+                    .dropna()
+                )
+
+                # Align the two curves by compression ratio
+                tome_paired = (
+                    tome_025.merge(
+                        tome_05,
+                        on="compression",
+                        suffixes=("_025", "_05"),
+                        validate="one_to_one",
+                    )
+                    .sort_values("compression")
+                )
+
+                if len(tome_paired) >= 2:
+                    x_025 = tome_paired[f"{x_col}_025"].to_numpy()
+                    y_025 = tome_paired[f"{metric}_025"].to_numpy()
+                    x_05 = tome_paired[f"{x_col}_05"].to_numpy()
+                    y_05 = tome_paired[f"{metric}_05"].to_numpy()
+
+                    # Construct a polygon between the two curves
+                    ax.fill(
+                        [*x_025, *x_05[::-1]],
+                        [*y_025, *y_05[::-1]],
+                        color="#CC3311",
+                        alpha=0.15,
+                        edgecolor="none",
+                        zorder=2,
+                    )
+
+
+
+
+
+            # ------------------------------------------------
             # Compression methods
             # ------------------------------------------------
 
-            for method in methods:
+            for method in plot_methods:
 
                 method_df = (
                     df[df["Model"] == method]
@@ -429,6 +484,16 @@ def plot_performance(x_col, xlabel, filename):
             linewidth=1.0,
         )
 
+
+
+        if shade_tome:
+            legend_entries["Hyperparameter sensitivity"] = Patch(
+                facecolor="#CC3311",
+                alpha=0.15,
+                edgecolor="none",
+            )
+
+
         # ====================================================
         # Shared legend
         # ====================================================
@@ -438,7 +503,7 @@ def plot_performance(x_col, xlabel, filename):
             labels=list(legend_entries.keys()),
             loc="upper center",
             bbox_to_anchor=(0.5, 0.99),
-            ncol=6,
+            ncol=3 if shade_tome else 6,
             frameon=False,
             handlelength=2.0,
             handletextpad=0.5,
@@ -455,7 +520,7 @@ def plot_performance(x_col, xlabel, filename):
             left=0.085,
             right=0.985,
             bottom=0.19,
-            top=0.73,
+            top=0.80 if shade_tome else 0.73,
             wspace=0.12,
         )
 
@@ -492,3 +557,32 @@ plot_performance(
     xlabel="Prefill Latency (ms)",
     filename=f"training_free_latency_{baseline_model}",
 )
+
+# ============================================================
+# ToMe hyperparameter sensitivity analysis
+# ============================================================
+
+tome_methods = [
+    "ToMe-0.25",
+    "ToMe-0.5",
+    "PruneSID",
+]
+
+# Performance vs. TFLOPs
+plot_performance(
+    x_col="TFLOPs",
+    xlabel="Computational Cost (TFLOPs)",
+    filename=f"tome_sensitivity_tflops_{baseline_model}",
+    selected_methods=tome_methods,
+    shade_tome=True,
+)
+
+# Performance vs. Latency
+plot_performance(
+    x_col="stress_total_latency_ms",
+    xlabel="Prefill Latency (ms)",
+    filename=f"tome_sensitivity_latency_{baseline_model}",
+    selected_methods=tome_methods,
+    shade_tome=True,
+)
+

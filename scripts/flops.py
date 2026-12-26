@@ -43,38 +43,38 @@ from vlmeval.vlm.neo.utils import load_image_native, preprocess_pixel_values, sm
 # vtc_method -> (label used in training_free.csv, ratios); spatial 2x equals fixed 2x, as in summarize_table2.py
 METHODS = {
     "text_only": ("TextOnly", [1]),
-    "tome-0.25": ("ToMe-0.25", [2, 4, 8]),
-    "tome-0.5": ("ToMe-0.5", [2, 4, 8]),
+    # "tome-0.25": ("ToMe-0.25", [2, 4, 8]),
+    # "tome-0.5": ("ToMe-0.5", [2, 4, 8]),
 
-    "fixed": ("fixed pooling", [2, 4, 8]),
-    "spatial": ("spatial pooling", [4, 8]),
-    "random": ("random pruning", [2, 4, 8]),
-    "prunesid": ("PruneSID", [2, 4, 8]),
-    "cdpruner": ("CDPruner", [2, 4, 8]),
-    "perceiver": ("Perceiver", [2, 4, 8]),  # untrained weights: FLOPs don't depend on them
-    "drip": ("VLVLM", [2, 4, 8]),
-    "drip_transformer": ("DRIP-Transformer (1L d512, SDPA)", [2, 4, 8]),
-    "drip_transformer_explicit": ("DRIP-Transformer (1L d512, explicit)", [2, 4, 8]),
-    "drip_transformer_2l": ("DRIP-Transformer (2L d512, SDPA)", [4]),
-    "drip_transformer_v2": ("DRIP-Transformer v2 (1L d512, SDPA)", [2, 4, 8]),
-    "drip_transformer_v2_2l": ("DRIP-Transformer v2 (2L d512, SDPA)", [4]),
-    "perceiver_learned": ("Perceiver (learned queries)", [2, 4, 8]),
+    # "fixed": ("fixed pooling", [2, 4, 8]),
+    # "spatial": ("spatial pooling", [4, 8]),
+    # "random": ("random pruning", [2, 4, 8]),
+    # "prunesid": ("PruneSID", [2, 4, 8]),
+    # "cdpruner": ("CDPruner", [2, 4, 8]),
+    # "perceiver": ("Perceiver", [2, 4, 8]),  # untrained weights: FLOPs don't depend on them
+    # "drip": ("VLVLM", [2, 4, 8]),
+    # "drip_transformer": ("DRIP-Transformer (1L d512, SDPA)", [2, 4, 8]),
+    # "drip_transformer_explicit": ("DRIP-Transformer (1L d512, explicit)", [2, 4, 8]),
+    # "drip_transformer_2l": ("DRIP-Transformer (2L d512, SDPA)", [4]),
+    # "drip_transformer_v2": ("DRIP-Transformer v2 (1L d512, SDPA)", [2, 4, 8]),
+    # "drip_transformer_v2_2l": ("DRIP-Transformer v2 (2L d512, SDPA)", [4]),
+    # "perceiver_learned": ("Perceiver (learned queries)", [2, 4, 8]),
 }
 
 # LLM-stage compression methods
 LLM_METHODS = {
     # "pdrop-16": ("PyramidDrop-16", [2, 4, 8]),
-    # "fastv-2": ("FastV-2", [2, 4, 8]),
-    # "fastv-16": ("FastV-16", [2, 4, 8]),
+    "fastv-2": ("FastV-2", [2, 4, 8]),
+    "fastv-16": ("FastV-16", [2, 4, 8]),
     # "fastv-24": ("FastV-24", [2]),
     # "llm_fixed-2": ("LLM Fixed-2", [2, 4, 8]),
     # "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
     # "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
     # "llm_drip-13": ("LLM DRIP-13", [2, 4, 8]),
 
-    "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
+    # "llm_drip-1": ("LLM DRIP-1", [2, 4, 8]),
     # "llm_drip-2": ("LLM DRIP-2", [2, 4, 8]),
-    "llm_drip-7": ("LLM DRIP-7", [2, 4, 8]),
+    # "llm_drip-7": ("LLM DRIP-7", [2, 4, 8]),
 
 }
 

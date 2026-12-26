@@ -9,11 +9,11 @@ cd VLMEvalKit/vlmeval/results
 python tradeoff_analysis.py
 """
 
-# baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
-# csv_path = "results_2B.csv"
+baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
+csv_path = "results_2B.csv"
 
-baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
-csv_path = "results_9B.csv"
+# baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
+# csv_path = "results_9B.csv"
 
 coarse_benchmarks = [
     "MMBench",
@@ -145,7 +145,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import MultipleLocator, MaxNLocator
 
 
-def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=False):
+def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=False, shade_fastv=False):
     plot_methods = (
         methods if selected_methods is None
         else selected_methods
@@ -294,6 +294,51 @@ def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=
                         [*x_025, *x_05[::-1]],
                         [*y_025, *y_05[::-1]],
                         color="#CC3311",
+                        alpha=0.15,
+                        edgecolor="none",
+                        zorder=2,
+                    )
+
+
+            # ------------------------------------------------
+            # FastV pruning layer sensitivity region
+            # ------------------------------------------------
+            if shade_fastv:
+
+                fastv_2 = (
+                    df[df["Model"] == "FastV-2"]
+                    [["compression", x_col, metric]]
+                    .dropna()
+                )
+
+                fastv_16 = (
+                    df[df["Model"] == "FastV-16"]
+                    [["compression", x_col, metric]]
+                    .dropna()
+                )
+
+                fastv_paired = (
+                    fastv_2.merge(
+                        fastv_16,
+                        on="compression",
+                        suffixes=("_2", "_16"),
+                        validate="one_to_one",
+                    )
+                    .sort_values("compression")
+                )
+
+                if len(fastv_paired) >= 2:
+
+                    x_2 = fastv_paired[f"{x_col}_2"].to_numpy()
+                    y_2 = fastv_paired[f"{metric}_2"].to_numpy()
+
+                    x_16 = fastv_paired[f"{x_col}_16"].to_numpy()
+                    y_16 = fastv_paired[f"{metric}_16"].to_numpy()
+
+                    ax.fill(
+                        [*x_2, *x_16[::-1]],
+                        [*y_2, *y_16[::-1]],
+                        color="#667788",
                         alpha=0.15,
                         edgecolor="none",
                         zorder=2,
@@ -487,12 +532,18 @@ def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=
 
 
         if shade_tome:
-            legend_entries["Hyperparameter sensitivity"] = Patch(
+            legend_entries["progressive merging sensitivity"] = Patch(
                 facecolor="#CC3311",
                 alpha=0.15,
                 edgecolor="none",
             )
 
+        if shade_fastv:
+            legend_entries["Pruning layer sensitivity"] = Patch(
+                facecolor="#667788",
+                alpha=0.15,
+                edgecolor="none",
+            )
 
         # ====================================================
         # Shared legend
@@ -503,7 +554,7 @@ def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=
             labels=list(legend_entries.keys()),
             loc="upper center",
             bbox_to_anchor=(0.5, 0.99),
-            ncol=3 if shade_tome else 6,
+            ncol=3 if (shade_tome or shade_fastv) else 6,
             frameon=False,
             handlelength=2.0,
             handletextpad=0.5,
@@ -520,7 +571,7 @@ def plot_performance(x_col, xlabel, filename, selected_methods=None, shade_tome=
             left=0.085,
             right=0.985,
             bottom=0.19,
-            top=0.80 if shade_tome else 0.73,
+            top=0.80 if (shade_tome or shade_fastv) else 0.73,
             wspace=0.12,
         )
 
@@ -585,4 +636,34 @@ plot_performance(
     selected_methods=tome_methods,
     shade_tome=True,
 )
+
+
+# ============================================================
+# FastV pruning layer sensitivity analysis
+# ============================================================
+
+fastv_methods = [
+    "FastV-2",
+    "FastV-16",
+    "PruneSID",
+]
+
+# Performance vs. TFLOPs
+plot_performance(
+    x_col="TFLOPs",
+    xlabel="Computational Cost (TFLOPs)",
+    filename=f"fastv_sensitivity_tflops_{baseline_model}",
+    selected_methods=fastv_methods,
+    shade_fastv=True,
+)
+
+# Performance vs. Latency
+plot_performance(
+    x_col="stress_total_latency_ms",
+    xlabel="Prefill Latency (ms)",
+    filename=f"fastv_sensitivity_latency_{baseline_model}",
+    selected_methods=fastv_methods,
+    shade_fastv=True,
+)
+
 

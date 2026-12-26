@@ -9,11 +9,11 @@ cd VLMEvalKit/vlmeval/results
 python tradeoff_analysis.py
 """
 
-baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
-csv_path = "results_2B.csv"
+# baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
+# csv_path = "results_2B.csv"
 
-# baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
-# csv_path = "results_9B.csv"
+baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
+csv_path = "results_9B.csv"
 
 coarse_benchmarks = [
     "MMBench",
@@ -34,7 +34,7 @@ safety_benchmarks = [
     "SIUO-MCQ",
     "M3oralBench",
     "MSSBench",
-    "MMSafetyBench"
+    # "MMSafetyBench"
 ]
 
 
@@ -132,7 +132,7 @@ method_styles = {
     "LLM-fixed pooling(train)": {"marker": "o", "color": "deepskyblue"},
     "LLM-VLVLM": {"marker": "s", "color": "darkgoldenrod"},
     "FastV-2":         {"marker": "v", "color": "tab:gray"},
-    "FastV-16":        {"marker": "v", "color": "tab:pink"},
+    "FastV-16":        {"marker": "v", "color": "darkgray"},
     "PyramidDrop-16":  {"marker": "X", "color": "tab:brown"},
 }
 

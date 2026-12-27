@@ -9,11 +9,11 @@ cd VLMEvalKit/vlmeval/results
 python tradeoff_analysis.py
 """
 
-baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
-csv_path = "results_2B.csv"
+# baseline_model = "NEO-2B-SFT" # NEO-2B-SFT
+# csv_path = "results_2B.csv"
 
-# baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
-# csv_path = "results_9B.csv"
+baseline_model = "NEO-9B-SFT" # NEO-9B-SFT
+csv_path = "results_9B.csv"
 
 coarse_benchmarks = [
     "MMBench",

@@ -103,6 +103,51 @@ MODELS=(
     # "NEO-9B-SFT-FastV-layer2-2x"
     # "NEO-9B-SFT-FastV-layer2-4x"
     # "NEO-9B-SFT-FastV-layer2-8x" # FastV
+
+
+
+
+    # ============================================================
+    # NEO-OV 2B
+    # ============================================================
+
+    # "NEO-OV-2B-SFT"
+    "NEO-OV-2B-SFT-ToMe-2x-0.25"
+    "NEO-OV-2B-SFT-ToMe-4x-0.25"
+    "NEO-OV-2B-SFT-ToMe-8x-0.25"
+
+    "NEO-OV-2B-SFT-PruneSID-2x"
+    "NEO-OV-2B-SFT-PruneSID-4x"
+    "NEO-OV-2B-SFT-PruneSID-8x"
+
+    "NEO-OV-2B-SFT-CDPruner-2x"
+    "NEO-OV-2B-SFT-CDPruner-4x"
+    "NEO-OV-2B-SFT-CDPruner-8x"
+
+    "NEO-OV-2B-SFT-FastV-layer2-2x"
+    "NEO-OV-2B-SFT-FastV-layer2-4x"
+    "NEO-OV-2B-SFT-FastV-layer2-8x"
+
+
+    # ============================================================
+    # NEO-OV 9B
+    # ============================================================
+    # "NEO-OV-9B-SFT"
+    "NEO-OV-9B-SFT-ToMe-2x-0.25"
+    "NEO-OV-9B-SFT-ToMe-4x-0.25"
+    "NEO-OV-9B-SFT-ToMe-8x-0.25"
+
+    "NEO-OV-9B-SFT-PruneSID-2x"
+    "NEO-OV-9B-SFT-PruneSID-4x"
+    "NEO-OV-9B-SFT-PruneSID-8x"
+
+    "NEO-OV-9B-SFT-CDPruner-2x"
+    "NEO-OV-9B-SFT-CDPruner-4x"
+    "NEO-OV-9B-SFT-CDPruner-8x"
+
+    "NEO-OV-9B-SFT-FastV-layer2-2x"
+    "NEO-OV-9B-SFT-FastV-layer2-4x"
+    "NEO-OV-9B-SFT-FastV-layer2-8x"
 )
 
 mkdir -p logs

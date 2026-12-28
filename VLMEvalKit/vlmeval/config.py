@@ -2775,6 +2775,91 @@ neo_series.update({
     for r in (2, 4, 8)
 })
 
+neo_series.update({
+    "NEO-OV-2B-SFT": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_5-2B-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+    ),
+})
+
+neo_series.update({
+    "NEO-OV-2B-SFT": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_5-2B-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+    ),
+    "NEO-OV-9B-SFT": partial(
+        NEOChat,
+        model_path="Paranioar/NEO1_5-9B-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+    ),
+})
+
+# NEO-OV: ToMe with max_merge_ratio=0.25
+neo_series.update({
+    f"NEO-OV-{scale}-SFT-ToMe-{r}x-0.25": partial(
+        NEOChat,
+        model_path=f"Paranioar/NEO1_5-{scale}-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method="tome",
+        compression_ratio=1 / r,
+        max_merge_ratio=0.25,
+    )
+    for scale in ("2B", "9B")
+    for r in (2, 4, 8)
+})
+
+
+# NEO-OV: PruneSID and CDPruner
+neo_series.update({
+    f"NEO-OV-{scale}-SFT-{name}-{r}x": partial(
+        NEOChat,
+        model_path=f"Paranioar/NEO1_5-{scale}-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        vtc_method=method,
+        compression_ratio=1 / r,
+    )
+    for scale in ("2B", "9B")
+    for name, method in (
+        ("PruneSID", "prunesid"),
+        ("CDPruner", "cdpruner"),
+    )
+    for r in (2, 4, 8)
+})
+
+# NEO-OV: FastV at layer 2
+neo_series.update({
+    f"NEO-OV-{scale}-SFT-FastV-layer2-{r}x": partial(
+        NEOChat,
+        model_path=f"Paranioar/NEO1_5-{scale}-SFT",
+        patch_size=16,
+        min_pixels=1280 * 32 * 32,
+        max_pixels=4096 * 32 * 32,
+        downsample_ratio=0.5,
+        llm_vtc_method="fastv",
+        llm_compression_ratio=1 / r,
+        compression_layer=2,
+    )
+    for scale in ("2B", "9B")
+    for r in (2, 4, 8)
+})
+
 supported_VLM = {}
 model_groups = [neo_series]
 

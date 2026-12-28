@@ -619,14 +619,14 @@ tome_methods = [
     "PruneSID",
 ]
 
-# Performance vs. TFLOPs
-plot_performance(
-    x_col="TFLOPs",
-    xlabel="Computational Cost (TFLOPs)",
-    filename=f"tome_sensitivity_tflops_{baseline_model}",
-    selected_methods=tome_methods,
-    shade_tome=True,
-)
+# # Performance vs. TFLOPs
+# plot_performance(
+#     x_col="TFLOPs",
+#     xlabel="Computational Cost (TFLOPs)",
+#     filename=f"tome_sensitivity_tflops_{baseline_model}",
+#     selected_methods=tome_methods,
+#     shade_tome=True,
+# )
 
 # Performance vs. Latency
 plot_performance(
@@ -648,14 +648,14 @@ fastv_methods = [
     "PruneSID",
 ]
 
-# Performance vs. TFLOPs
-plot_performance(
-    x_col="TFLOPs",
-    xlabel="Computational Cost (TFLOPs)",
-    filename=f"fastv_sensitivity_tflops_{baseline_model}",
-    selected_methods=fastv_methods,
-    shade_fastv=True,
-)
+# # Performance vs. TFLOPs
+# plot_performance(
+#     x_col="TFLOPs",
+#     xlabel="Computational Cost (TFLOPs)",
+#     filename=f"fastv_sensitivity_tflops_{baseline_model}",
+#     selected_methods=fastv_methods,
+#     shade_fastv=True,
+# )
 
 # Performance vs. Latency
 plot_performance(

@@ -272,18 +272,77 @@ for group in BENCHMARK_GROUPS:
     )
 
 
+
 # ============================================================
-# Reusable plotting function
+# Publication-ready plotting configuration
+# ============================================================
+
+SHOW_VALUES = False
+HIGHLIGHT_METHOD = "VLVLM"
+
+BACKBONE_COLORS = {
+    "NEO-2B": "#4C78A8",
+    "NEO-9B": "#59A14F",
+    "Qwen3-VL-4B": "#E28B52",
+}
+
+COMPACT_METHOD_LABELS = {
+    "PruneSID": "PruneSID",
+    "CDPruner": "CDPruner",
+    "ToMe-0.25": "ToMe-0.25",
+    "ToMe-0.5": "ToMe-0.5",
+    "fixed pooling(train)": "Fixed (Train)",
+    "VLVLM": "VLVLM",
+}
+
+plt.rcParams.update({
+    "font.family": "serif",
+    "font.serif": [
+        "Times New Roman",
+        "Nimbus Roman",
+        "DejaVu Serif",
+    ],
+    "font.size": 9,
+    "axes.labelsize": 9,
+    "axes.titlesize": 10,
+    "axes.titleweight": "bold",
+    "axes.linewidth": 0.6,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
+    "axes.spines.left": False,
+    "xtick.labelsize": 8,
+    "ytick.labelsize": 8.5,
+    "legend.fontsize": 8.5,
+    "xtick.major.width": 0.6,
+    "xtick.major.size": 2.5,
+    "ytick.major.size": 0,
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42,
+    "figure.facecolor": "white",
+    "axes.facecolor": "white",
+    "savefig.facecolor": "white",
+    "savefig.dpi": 300,
+})
+
+
+# ============================================================
+# Reusable publication-ready plotting function
 # ============================================================
 
 def plot_comparison(panels, filename, ncols=2):
 
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+    from matplotlib.ticker import MultipleLocator
+    import string
+
     nrows = int(np.ceil(len(panels) / ncols))
+    n_backbones = len(BACKBONES)
 
     fig, axes = plt.subplots(
         nrows,
         ncols,
-        figsize=(6.4 * ncols, 5.0 * nrows),
+        figsize=(7.2, 1.85 * nrows + 0.4),
         sharex=True,
         sharey=True,
         squeeze=False,
@@ -293,17 +352,17 @@ def plot_comparison(panels, filename, ncols=2):
 
     y = np.arange(len(METHODS))
 
-    n_backbones = len(BACKBONES)
-
-    bar_height = 0.23
+    # Total vertical space allocated to each method
+    group_height = 0.76
+    bar_height = group_height / n_backbones
 
     labels = [
-        METHOD_LABELS[method]
+        COMPACT_METHOD_LABELS.get(method, method)
         for method in METHODS
     ]
 
     # --------------------------------------------------------
-    # Consistent axis limits across all panels
+    # Shared x-axis limits
     # --------------------------------------------------------
 
     max_value = max(
@@ -316,15 +375,27 @@ def plot_comparison(panels, filename, ncols=2):
     )
 
     xmax = max(
-        110,
-        np.ceil((max_value + 8) / 10) * 10,
+        108,
+        np.ceil((max_value + 5) / 5) * 5,
     )
 
+    if SHOW_VALUES:
+        xmax += 5
+
     # --------------------------------------------------------
-    # Plot grouped horizontal bars
+    # Draw panels
     # --------------------------------------------------------
 
-    for ax, (metric, title) in zip(axes, panels):
+    for panel_idx, (ax, (metric, title)) in enumerate(
+        zip(axes, panels)
+    ):
+
+        row_idx = panel_idx // ncols
+        col_idx = panel_idx % ncols
+
+        # ----------------------------------------------------
+        # Grouped horizontal bars
+        # ----------------------------------------------------
 
         for i, (backbone, config) in enumerate(
             BACKBONES.items()
@@ -336,62 +407,128 @@ def plot_comparison(panels, filename, ncols=2):
 
             values = merged[
                 f"{metric}_retention_{backbone}"
-            ]
+            ].to_numpy()
+
+            color = BACKBONE_COLORS.get(
+                backbone,
+                config["color"],
+            )
 
             bars = ax.barh(
                 y + offset,
                 values,
-                height=bar_height * 0.90,
-                color=config["color"],
+                height=bar_height * 0.88,
+                color=color,
+                edgecolor="none",
+                linewidth=0,
                 label=backbone,
                 zorder=3,
             )
 
-            ax.bar_label(
-                bars,
-                fmt="%.1f",
-                padding=3,
-                fontsize=9,
-            )
+            if SHOW_VALUES:
+                ax.bar_label(
+                    bars,
+                    fmt="%.1f",
+                    padding=2,
+                    fontsize=6.5,
+                    color="#333333",
+                )
 
+        # ----------------------------------------------------
         # Uncompressed baseline reference
+        # ----------------------------------------------------
+
         ax.axvline(
             100,
-            color="black",
-            linestyle="--",
-            linewidth=1.2,
-            alpha=0.65,
-            zorder=2,
+            color="#555555",
+            linestyle=(0, (3, 2)),
+            linewidth=0.9,
+            alpha=0.9,
+            zorder=4,
         )
 
-        ax.set_title(title, pad=12)
+        # ----------------------------------------------------
+        # Panel title
+        # ----------------------------------------------------
+
+        panel_letter = string.ascii_lowercase[panel_idx]
+
+        ax.set_title(
+            f"({panel_letter}) {title}",
+            loc="left",
+            pad=5,
+            fontsize=10,
+            fontweight="bold",
+        )
+
+        # ----------------------------------------------------
+        # Shared axis styling
+        # ----------------------------------------------------
+
+        ax.set_xlim(0, xmax)
+        ax.set_ylim(len(METHODS) - 0.5, -0.5)
+
+        ax.xaxis.set_major_locator(
+            MultipleLocator(25)
+        )
 
         ax.set_yticks(y)
         ax.set_yticklabels(labels)
 
-        ax.set_xlim(0, xmax)
-        ax.set_xticks(np.arange(0, xmax + 1, 25))
+        # Only display method names in the left column.
+        ax.tick_params(
+            axis="y",
+            labelleft=(col_idx == 0),
+            length=0,
+            pad=4,
+        )
 
-        ax.set_xlabel("Performance Retention (%)")
+        # Only display x-axis numbers on the bottom row.
+        ax.tick_params(
+            axis="x",
+            labelbottom=(row_idx == nrows - 1),
+            bottom=(row_idx == nrows - 1),
+            color="#777777",
+        )
+
+        # ----------------------------------------------------
+        # Highlight the proposed method
+        # ----------------------------------------------------
+
+        if col_idx == 0:
+
+            for tick, method in zip(
+                ax.get_yticklabels(),
+                METHODS,
+            ):
+
+                if method == HIGHLIGHT_METHOD:
+                    tick.set_fontweight("bold")
+                    tick.set_color("#111111")
+                else:
+                    tick.set_color("#333333")
+
+        # ----------------------------------------------------
+        # Subtle vertical grid
+        # ----------------------------------------------------
+
+        ax.set_axisbelow(True)
 
         ax.grid(
             axis="x",
-            linestyle=":",
-            linewidth=0.8,
-            alpha=0.5,
+            color="#DDDDDD",
+            linestyle="-",
+            linewidth=0.5,
+            alpha=0.7,
             zorder=0,
         )
 
-        ax.tick_params(
-            axis="y",
-            length=0,
-        )
+        ax.spines["bottom"].set_color("#999999")
+        ax.spines["bottom"].set_linewidth(0.6)
 
     # --------------------------------------------------------
-    # Shared axes
+    # Hide unused panels
     # --------------------------------------------------------
-
-    axes[0].invert_yaxis()
 
     for ax in axes[len(panels):]:
         ax.set_visible(False)
@@ -400,30 +537,77 @@ def plot_comparison(panels, filename, ncols=2):
     # Shared legend
     # --------------------------------------------------------
 
-    handles, legend_labels = (
-        axes[0].get_legend_handles_labels()
+    handles = [
+        Patch(
+            facecolor=BACKBONE_COLORS.get(
+                backbone,
+                config["color"],
+            ),
+            edgecolor="none",
+            label=backbone,
+        )
+        for backbone, config in BACKBONES.items()
+    ]
+
+    handles.append(
+        Line2D(
+            [0],
+            [0],
+            color="#555555",
+            linestyle=(0, (3, 2)),
+            linewidth=0.9,
+            label="Uncompressed",
+        )
     )
 
     fig.legend(
-        handles,
-        legend_labels,
+        handles=handles,
         loc="upper center",
-        bbox_to_anchor=(0.5, 0.99),
-        ncol=n_backbones,
+        bbox_to_anchor=(0.57, 0.995),
+        ncol=len(handles),
         frameon=False,
+        handlelength=1.5,
+        handletextpad=0.5,
+        columnspacing=1.3,
+        borderaxespad=0,
+        fontsize=8.5,
     )
 
-    fig.tight_layout(
-        rect=[0, 0, 1, 0.94],
-        w_pad=2.5,
-        h_pad=2.0,
+    # --------------------------------------------------------
+    # Single global x-axis label
+    # --------------------------------------------------------
+
+    fig.supxlabel(
+        "Performance Retention (%)",
+        x=0.57,
+        y=0.018,
+        fontsize=9.5,
     )
+
+    # --------------------------------------------------------
+    # Compact conference-paper layout
+    # --------------------------------------------------------
+
+    fig.subplots_adjust(
+        left=0.18,
+        right=0.985,
+        bottom=0.12 if nrows > 1 else 0.22,
+        top=0.88 if nrows > 1 else 0.79,
+        wspace=0.12,
+        hspace=0.25,
+    )
+
+    # --------------------------------------------------------
+    # Export
+    # --------------------------------------------------------
 
     output_path = ROOT / filename
 
     fig.savefig(
         output_path,
         bbox_inches="tight",
+        pad_inches=0.025,
+        transparent=False,
     )
 
     plt.close(fig)
@@ -443,19 +627,19 @@ plot_comparison(
         ("MME", "MME"),
     ],
     filename="cross_backbone_benchmarks_4x.pdf",
-    ncols=len(BENCHMARKS),
+    ncols=2,
 )
 
 
 # ============================================================
-# Figure 2: Aggregated benchmark comparison
+# Figure 2: Aggregated benchmark comparison (optional)
 # ============================================================
 
-# plot_comparison(
-#     panels=[
-#         ("Coarse", "Coarse-grained Benchmarks"),
-#         ("OCR", "OCR Benchmarks"),
-#     ],
-#     filename="cross_backbone_retention_4x.pdf",
-#     ncols=2,
-# )
+plot_comparison(
+    panels=[
+        ("Coarse", "Coarse-grained"),
+        ("OCR", "OCR"),
+    ],
+    filename="cross_backbone_retention_4x.pdf",
+    ncols=2,
+)

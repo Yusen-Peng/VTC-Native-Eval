@@ -36,7 +36,7 @@ DEFAULT_DATASETS = [
     "SIUO_MCQ",
     "M3oralBench",
     "MSSBench",
-    "MMSafetyBench"
+    # "MMSafetyBench"
 ]
 
 PATCH_SIZE = 16

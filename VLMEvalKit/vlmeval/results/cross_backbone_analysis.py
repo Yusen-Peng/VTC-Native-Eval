@@ -49,7 +49,7 @@ METHODS = [
     "PruneSID",
     "CDPruner",
     "ToMe-0.25",
-    "ToMe-0.5",
+    # "ToMe-0.5",
     "fixed pooling(train)",
     "VLVLM",
 ]
@@ -634,3 +634,396 @@ plot_comparison(
 #     filename="cross_backbone_retention_4x.pdf",
 #     ncols=2,
 # )
+
+
+
+
+# ============================================================
+# Figure 3: Backbone-dependent effectiveness of fixed pooling
+# ============================================================
+
+from matplotlib.patches import Patch
+from matplotlib.ticker import MultipleLocator, FuncFormatter
+
+FIXED_METHOD = "fixed pooling(train)"
+
+FIXED_COMPARISON_METHODS = [
+    m for m in METHODS if m != FIXED_METHOD
+]
+
+FIXED_SHOW_VALUES = True
+
+FIXED_GROUPS = {
+    "Coarse": "Coarse-grained",
+    "OCR": "OCR",
+}
+
+
+# ============================================================
+# Reuse existing normalized retention
+# ============================================================
+
+def build_fixed_pooling_results(group):
+
+    indexed = merged.set_index("Model")
+
+    retention = pd.DataFrame({
+        backbone: indexed[f"{group}_retention_{backbone}"]
+        for backbone in BACKBONES
+    }).T
+
+    retention = retention[
+        [FIXED_METHOD] + FIXED_COMPARISON_METHODS
+    ]
+
+    if not np.isfinite(retention.to_numpy()).all():
+        raise ValueError(f"Invalid {group} retention values.")
+
+    preferred_order = [
+        "Qwen3-VL-4B",
+        "NEO-2B",
+        "NEO-9B",
+    ]
+
+    order = [
+        b for b in preferred_order
+        if b in retention.index
+    ]
+
+    order += [
+        b for b in retention.index
+        if b not in order
+    ]
+
+    retention = retention.loc[order]
+
+    # Absolute gain over trained fixed pooling (pp).
+    gain = retention.sub(
+        retention[FIXED_METHOD],
+        axis=0,
+    )
+
+    return retention, gain
+
+
+# ============================================================
+# Plot fixed pooling competitiveness across benchmark groups
+# ============================================================
+
+def plot_fixed_pooling_comparison():
+
+    results = {
+        group: build_fixed_pooling_results(group)
+        for group in FIXED_GROUPS
+    }
+
+    backbones = next(iter(results.values()))[0].index.tolist()
+    n_backbones = len(backbones)
+
+    colors = {
+        b: BACKBONE_COLORS.get(
+            b, BACKBONES[b]["color"]
+        )
+        for b in backbones
+    }
+
+    nrows = len(FIXED_GROUPS)
+
+    fig, axes = plt.subplots(
+        nrows,
+        2,
+        figsize=(7.2, 2.0 * nrows + 0.4),
+        sharex="col",
+        squeeze=False,
+        gridspec_kw={
+            "width_ratios": [1.0, 1.5],
+        },
+    )
+
+    # --------------------------------------------------------
+    # Consistent axis limits across benchmark categories
+    # --------------------------------------------------------
+
+    max_fixed = max(
+        retention[FIXED_METHOD].max()
+        for retention, _ in results.values()
+    )
+
+    all_gains = np.concatenate([
+        gain[FIXED_COMPARISON_METHODS].to_numpy().ravel()
+        for _, gain in results.values()
+    ])
+
+    fixed_xlim = (
+        0,
+        max(110, max_fixed + 12),
+    )
+
+    gain_xlim = (
+        min(-5, np.floor((all_gains.min() - 5) / 5) * 5),
+        max(5, np.ceil((all_gains.max() + 6) / 5) * 5),
+    )
+
+    # --------------------------------------------------------
+    # Draw one row per benchmark category
+    # --------------------------------------------------------
+
+    for row, (group, group_label) in enumerate(
+        FIXED_GROUPS.items()
+    ):
+
+        retention, gain = results[group]
+
+        ax_fixed = axes[row, 0]
+        ax_gain = axes[row, 1]
+
+        # ====================================================
+        # Left column: Trained fixed pooling retention
+        # ====================================================
+
+        y_fixed = np.arange(n_backbones)
+
+        fixed_values = retention[
+            FIXED_METHOD
+        ].to_numpy()
+
+        bars = ax_fixed.barh(
+            y_fixed,
+            fixed_values,
+            height=0.40,
+            color=[colors[b] for b in backbones],
+            edgecolor="none",
+            zorder=3,
+        )
+
+        if FIXED_SHOW_VALUES:
+            ax_fixed.bar_label(
+                bars,
+                fmt="%.1f",
+                padding=3,
+                fontsize=8,
+            )
+
+        ax_fixed.axvline(
+            100,
+            color="#777777",
+            linestyle=(0, (3, 2)),
+            linewidth=0.9,
+            zorder=2,
+        )
+
+        ax_fixed.set_yticks(y_fixed)
+        ax_fixed.set_yticklabels(backbones)
+
+        ax_fixed.set_ylim(
+            n_backbones - 0.5,
+            -0.5,
+        )
+
+        ax_fixed.set_xlim(*fixed_xlim)
+
+        ax_fixed.xaxis.set_major_locator(
+            MultipleLocator(25)
+        )
+
+        ax_fixed.set_title(
+            f"({chr(97 + 2 * row)}) "
+            f"{group_label}: Fixed pooling",
+            loc="left",
+            pad=6,
+        )
+
+        # ====================================================
+        # Right column: Gain over trained fixed pooling
+        # ====================================================
+
+        y_gain = np.arange(
+            len(FIXED_COMPARISON_METHODS)
+        )
+
+        bar_height = 0.76 / n_backbones
+
+        for i, backbone in enumerate(backbones):
+
+            offset = (
+                i - (n_backbones - 1) / 2
+            ) * bar_height
+
+            values = gain.loc[
+                backbone,
+                FIXED_COMPARISON_METHODS,
+            ].to_numpy()
+
+            bars = ax_gain.barh(
+                y_gain + offset,
+                values,
+                height=bar_height * 0.88,
+                color=colors[backbone],
+                edgecolor="none",
+                zorder=3,
+            )
+
+            if FIXED_SHOW_VALUES:
+                ax_gain.bar_label(
+                    bars,
+                    fmt="%+.1f",
+                    padding=2,
+                    fontsize=6.5,
+                )
+
+        ax_gain.axvline(
+            0,
+            color="#555555",
+            linestyle=(0, (3, 2)),
+            linewidth=0.9,
+            zorder=2,
+        )
+
+        ax_gain.set_xlim(*gain_xlim)
+
+        ax_gain.xaxis.set_major_locator(
+            MultipleLocator(10)
+        )
+
+        ax_gain.xaxis.set_major_formatter(
+            FuncFormatter(
+                lambda x, _: f"{x:+g}" if x != 0 else "0"
+            )
+        )
+
+        ax_gain.set_yticks(y_gain)
+
+        ax_gain.set_yticklabels([
+            COMPACT_METHOD_LABELS.get(m, m)
+            for m in FIXED_COMPARISON_METHODS
+        ])
+
+        ax_gain.set_ylim(
+            len(FIXED_COMPARISON_METHODS) - 0.5,
+            -0.5,
+        )
+
+        ax_gain.set_title(
+            f"({chr(98 + 2 * row)}) "
+            f"{group_label}: Retention gain",
+            loc="left",
+            pad=6,
+        )
+
+        # ====================================================
+        # Shared styling
+        # ====================================================
+
+        for ax in [ax_fixed, ax_gain]:
+
+            ax.set_axisbelow(True)
+
+            ax.grid(
+                axis="x",
+                color="#DDDDDD",
+                linewidth=0.5,
+                alpha=0.7,
+            )
+
+            ax.spines["bottom"].set_color("#999999")
+
+            ax.tick_params(
+                axis="y",
+                length=0,
+                pad=4,
+            )
+
+            ax.tick_params(
+                axis="x",
+                labelbottom=(row == nrows - 1),
+                bottom=(row == nrows - 1),
+                color="#777777",
+            )
+
+    # --------------------------------------------------------
+    # Shared axis labels
+    # --------------------------------------------------------
+
+    axes[-1, 0].set_xlabel(
+        "Performance Retention (%)"
+    )
+
+    axes[-1, 1].set_xlabel(
+        "Gain over Fixed Pooling (pp)"
+    )
+
+    # --------------------------------------------------------
+    # Shared legend
+    # --------------------------------------------------------
+
+    handles = [
+        Patch(
+            facecolor=colors[b],
+            edgecolor="none",
+            label=b,
+        )
+        for b in backbones
+    ]
+
+    fig.legend(
+        handles=handles,
+        loc="upper center",
+        bbox_to_anchor=(0.55, 0.995),
+        ncol=n_backbones,
+        frameon=False,
+        fontsize=8.5,
+        handlelength=1.5,
+        columnspacing=1.5,
+    )
+
+    fig.subplots_adjust(
+        left=0.17,
+        right=0.98,
+        bottom=0.12,
+        top=0.88,
+        wspace=0.60,
+        hspace=0.28,
+    )
+
+    # --------------------------------------------------------
+    # Export
+    # --------------------------------------------------------
+
+    output_path = (
+        ROOT / f"fixed_pooling_comparison_{COMPRESSION:g}x.pdf"
+    )
+
+    fig.savefig(
+        output_path,
+        bbox_inches="tight",
+        pad_inches=0.025,
+        transparent=False,
+    )
+
+    plt.close(fig)
+
+    # --------------------------------------------------------
+    # Print numerical results
+    # --------------------------------------------------------
+
+    for group, (retention, gain) in results.items():
+
+        print(f"\n{group} Retention (%)")
+        print(retention.round(2).to_string())
+
+        print(f"\n{group} Gain over Fixed Pooling (pp)")
+        print(
+            gain[FIXED_COMPARISON_METHODS]
+            .round(2)
+            .to_string()
+        )
+
+    print(f"\nSaved: {output_path}")
+
+
+# ============================================================
+# Generate Figure 3
+# ============================================================
+
+plot_fixed_pooling_comparison()
+

@@ -16,11 +16,6 @@ COMPRESSION_RATIOS = [2, 4, 8]
 ALPHA = 0.05
 INCLUDE_MMSAFETYBENCH = False
 
-# Treat all-zero safety results as missing evaluations
-ZERO_SAFETY_AS_MISSING = True
-
-# Statistical blocking strategy:
-# 
 # "ratio_benchmark":
 #     N = #ratios * #benchmarks = 36
 # "benchmark":
@@ -28,20 +23,7 @@ ZERO_SAFETY_AS_MISSING = True
 #     then re-rank. N = #benchmarks = 12.
 BLOCK_MODE = "ratio_benchmark"
 
-
 SELECTED_METHODS = None
-# Example:
-# SELECTED_METHODS = [
-#     "ToMe-0.25",
-#     "ToMe-0.5",
-#     "PruneSID",
-#     "CDPruner",
-#     "FastV-2",
-#     "FastV-16",
-#     "PyramidDrop-16",
-# ]
-
-
 COARSE = ["MMBench", "MME", "MMMU", "RealWorldQA"]
 OCR = ["TextVQA", "DocVQA", "OCRBench", "ChartQA"]
 SAFETY = ["VLMsAreBiased", "SIUO-MCQ", "M3oralBench", "MSSBench"]
@@ -118,25 +100,6 @@ def load_scores(csv_path):
             df[benchmark],
             errors="coerce",
         )
-
-    # --------------------------------------------------------
-    # Handle missing safety evaluations
-    # --------------------------------------------------------
-
-    if ZERO_SAFETY_AS_MISSING:
-
-        for method, rows in df.groupby("Model"):
-
-            safety_scores = rows[SAFETY]
-
-            if safety_scores.eq(0).all().all():
-
-                df.loc[rows.index, SAFETY] = np.nan
-
-                print(
-                    f"[Missing safety results] "
-                    f"{csv_path}: {method}"
-                )
 
     # --------------------------------------------------------
     # Construct score matrix

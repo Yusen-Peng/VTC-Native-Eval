@@ -278,7 +278,7 @@ for group in BENCHMARK_GROUPS:
 # ============================================================
 
 SHOW_VALUES = False
-HIGHLIGHT_METHOD = "VLVLM"
+# HIGHLIGHT_METHOD = "VLVLM"
 
 BACKBONE_COLORS = {
     "NEO-2B": "#4C78A8",
@@ -496,17 +496,8 @@ def plot_comparison(panels, filename, ncols=2):
         # ----------------------------------------------------
 
         if col_idx == 0:
-
-            for tick, method in zip(
-                ax.get_yticklabels(),
-                METHODS,
-            ):
-
-                if method == HIGHLIGHT_METHOD:
-                    tick.set_fontweight("bold")
-                    tick.set_color("#111111")
-                else:
-                    tick.set_color("#333333")
+            for tick, method in zip(ax.get_yticklabels(), METHODS):
+                tick.set_color("#111111")
 
         # ----------------------------------------------------
         # Subtle vertical grid
@@ -635,11 +626,11 @@ plot_comparison(
 # Figure 2: Aggregated benchmark comparison (optional)
 # ============================================================
 
-plot_comparison(
-    panels=[
-        ("Coarse", "Coarse-grained"),
-        ("OCR", "OCR"),
-    ],
-    filename="cross_backbone_retention_4x.pdf",
-    ncols=2,
-)
+# plot_comparison(
+#     panels=[
+#         ("Coarse", "Coarse-grained"),
+#         ("OCR", "OCR"),
+#     ],
+#     filename="cross_backbone_retention_4x.pdf",
+#     ncols=2,
+# )
